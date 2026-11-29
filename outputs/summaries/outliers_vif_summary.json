@@ -1,0 +1,441 @@
+{
+  "target_surge_detection": {
+    "raw_dbscan": {
+      "method": "DBSCAN_raw(eps=35, min_samples=5)",
+      "flagged_count": 2,
+      "flagged_pct": 0.010134279199391943,
+      "min_wh": 1070.0,
+      "max_wh": 1080.0,
+      "mean_wh": 1075.0,
+      "hourly_distribution": {
+        "18": 2
+      },
+      "day_of_week_distribution": {
+        "Thursday": 1,
+        "Saturday": 1
+      },
+      "month_distribution": {
+        "2016-01": 2
+      },
+      "top_extreme_surges": [
+        {
+          "timestamp": "2016-01-16 18:50:00",
+          "Appliances_Wh": 1080.0
+        },
+        {
+          "timestamp": "2016-01-21 18:50:00",
+          "Appliances_Wh": 1070.0
+        }
+      ]
+    },
+    "standardized_dbscan": {
+      "DBSCAN_std(eps=0.5, min_samples=5)": {
+        "method": "DBSCAN_std(eps=0.5, min_samples=5)",
+        "flagged_count": 2,
+        "flagged_pct": 0.010134279199391943,
+        "min_wh": 1070.0,
+        "max_wh": 1080.0,
+        "mean_wh": 1075.0,
+        "hourly_distribution": {
+          "18": 2
+        },
+        "day_of_week_distribution": {
+          "Thursday": 1,
+          "Saturday": 1
+        },
+        "month_distribution": {
+          "2016-01": 2
+        },
+        "top_extreme_surges": [
+          {
+            "timestamp": "2016-01-16 18:50:00",
+            "Appliances_Wh": 1080.0
+          },
+          {
+            "timestamp": "2016-01-21 18:50:00",
+            "Appliances_Wh": 1070.0
+          }
+        ]
+      },
+      "DBSCAN_std(eps=0.3, min_samples=5)": {
+        "method": "DBSCAN_std(eps=0.3, min_samples=5)",
+        "flagged_count": 2,
+        "flagged_pct": 0.010134279199391943,
+        "min_wh": 1070.0,
+        "max_wh": 1080.0,
+        "mean_wh": 1075.0,
+        "hourly_distribution": {
+          "18": 2
+        },
+        "day_of_week_distribution": {
+          "Thursday": 1,
+          "Saturday": 1
+        },
+        "month_distribution": {
+          "2016-01": 2
+        },
+        "top_extreme_surges": [
+          {
+            "timestamp": "2016-01-16 18:50:00",
+            "Appliances_Wh": 1080.0
+          },
+          {
+            "timestamp": "2016-01-21 18:50:00",
+            "Appliances_Wh": 1070.0
+          }
+        ]
+      },
+      "DBSCAN_std(eps=0.2, min_samples=5)": {
+        "method": "DBSCAN_std(eps=0.2, min_samples=5)",
+        "flagged_count": 2,
+        "flagged_pct": 0.010134279199391943,
+        "min_wh": 1070.0,
+        "max_wh": 1080.0,
+        "mean_wh": 1075.0,
+        "hourly_distribution": {
+          "18": 2
+        },
+        "day_of_week_distribution": {
+          "Thursday": 1,
+          "Saturday": 1
+        },
+        "month_distribution": {
+          "2016-01": 2
+        },
+        "top_extreme_surges": [
+          {
+            "timestamp": "2016-01-16 18:50:00",
+            "Appliances_Wh": 1080.0
+          },
+          {
+            "timestamp": "2016-01-21 18:50:00",
+            "Appliances_Wh": 1070.0
+          }
+        ]
+      }
+    },
+    "statistical_benchmarks": {
+      "z_score_gt_3": {
+        "method": "Z_score > 3.0",
+        "flagged_count": 540,
+        "flagged_pct": 2.736255383835825,
+        "min_wh": 410.0,
+        "max_wh": 1080.0,
+        "mean_wh": 545.9814814814815,
+        "hourly_distribution": {
+          "06": 2,
+          "07": 8,
+          "08": 20,
+          "09": 25,
+          "10": 46,
+          "11": 50,
+          "12": 31,
+          "13": 31,
+          "14": 24,
+          "15": 20,
+          "16": 40,
+          "17": 76,
+          "18": 94,
+          "19": 31,
+          "20": 26,
+          "21": 11,
+          "22": 4,
+          "23": 1
+        },
+        "day_of_week_distribution": {
+          "Monday": 111,
+          "Tuesday": 58,
+          "Wednesday": 42,
+          "Thursday": 71,
+          "Friday": 100,
+          "Saturday": 96,
+          "Sunday": 62
+        },
+        "month_distribution": {
+          "2016-01": 114,
+          "2016-02": 109,
+          "2016-03": 119,
+          "2016-04": 117,
+          "2016-05": 81
+        },
+        "top_extreme_surges": [
+          {
+            "timestamp": "2016-01-16 18:50:00",
+            "Appliances_Wh": 1080.0
+          },
+          {
+            "timestamp": "2016-01-21 18:50:00",
+            "Appliances_Wh": 1070.0
+          },
+          {
+            "timestamp": "2016-01-14 17:00:00",
+            "Appliances_Wh": 910.0
+          },
+          {
+            "timestamp": "2016-04-04 15:40:00",
+            "Appliances_Wh": 900.0
+          },
+          {
+            "timestamp": "2016-01-21 19:00:00",
+            "Appliances_Wh": 890.0
+          },
+          {
+            "timestamp": "2016-03-25 19:00:00",
+            "Appliances_Wh": 880.0
+          },
+          {
+            "timestamp": "2016-04-22 17:50:00",
+            "Appliances_Wh": 870.0
+          },
+          {
+            "timestamp": "2016-03-14 10:10:00",
+            "Appliances_Wh": 860.0
+          },
+          {
+            "timestamp": "2016-01-24 08:30:00",
+            "Appliances_Wh": 850.0
+          },
+          {
+            "timestamp": "2016-05-26 16:40:00",
+            "Appliances_Wh": 850.0
+          }
+        ]
+      },
+      "iqr_upper_fence_wh": 175.0,
+      "iqr_outliers": {
+        "method": "IQR_fence(>175.0 Wh)",
+        "flagged_count": 2138,
+        "flagged_pct": 10.833544464149988,
+        "min_wh": 180.0,
+        "max_wh": 1080.0,
+        "mean_wh": 348.6061739943873,
+        "hourly_distribution": {
+          "00": 5,
+          "01": 2,
+          "05": 7,
+          "06": 16,
+          "07": 59,
+          "08": 130,
+          "09": 133,
+          "10": 153,
+          "11": 177,
+          "12": 163,
+          "13": 167,
+          "14": 124,
+          "15": 103,
+          "16": 128,
+          "17": 219,
+          "18": 277,
+          "19": 131,
+          "20": 76,
+          "21": 43,
+          "22": 18,
+          "23": 7
+        },
+        "day_of_week_distribution": {
+          "Monday": 423,
+          "Tuesday": 228,
+          "Wednesday": 229,
+          "Thursday": 248,
+          "Friday": 415,
+          "Saturday": 352,
+          "Sunday": 243
+        },
+        "month_distribution": {
+          "2016-01": 372,
+          "2016-02": 527,
+          "2016-03": 460,
+          "2016-04": 450,
+          "2016-05": 329
+        },
+        "top_extreme_surges": [
+          {
+            "timestamp": "2016-01-16 18:50:00",
+            "Appliances_Wh": 1080.0
+          },
+          {
+            "timestamp": "2016-01-21 18:50:00",
+            "Appliances_Wh": 1070.0
+          },
+          {
+            "timestamp": "2016-01-14 17:00:00",
+            "Appliances_Wh": 910.0
+          },
+          {
+            "timestamp": "2016-04-04 15:40:00",
+            "Appliances_Wh": 900.0
+          },
+          {
+            "timestamp": "2016-01-21 19:00:00",
+            "Appliances_Wh": 890.0
+          },
+          {
+            "timestamp": "2016-03-25 19:00:00",
+            "Appliances_Wh": 880.0
+          },
+          {
+            "timestamp": "2016-04-22 17:50:00",
+            "Appliances_Wh": 870.0
+          },
+          {
+            "timestamp": "2016-03-14 10:10:00",
+            "Appliances_Wh": 860.0
+          },
+          {
+            "timestamp": "2016-05-26 16:40:00",
+            "Appliances_Wh": 850.0
+          },
+          {
+            "timestamp": "2016-01-24 08:30:00",
+            "Appliances_Wh": 850.0
+          }
+        ]
+      }
+    },
+    "retained_rows": 19735,
+    "retention_rationale": "All DBSCAN and statistical high-consumption surge points are retained in the dataset because they correspond to genuine residential electrical appliance cycles (e.g., HVAC, ovens, washing/drying loads) rather than sensor corruption."
+  },
+  "input_space_lof": {
+    "n_neighbors": 20,
+    "num_input_features": 27,
+    "input_features": [
+      "lights",
+      "T1",
+      "RH_1",
+      "T2",
+      "RH_2",
+      "T3",
+      "RH_3",
+      "T4",
+      "RH_4",
+      "T5",
+      "RH_5",
+      "T6",
+      "RH_6",
+      "T7",
+      "RH_7",
+      "T8",
+      "RH_8",
+      "T9",
+      "RH_9",
+      "T_out",
+      "Press_mm_hg",
+      "RH_out",
+      "Windspeed",
+      "Visibility",
+      "Tdewpoint",
+      "rv1",
+      "rv2"
+    ],
+    "outlier_count": 29,
+    "inlier_count": 19706,
+    "outlier_pct": 0.14694704839118317,
+    "negative_outlier_factor_summary": {
+      "min": -2.019925608142954,
+      "p01": -1.3148799936806606,
+      "median": -1.0262757999026833,
+      "max": -0.9371428992398345
+    },
+    "overlap_with_appliances_iqr_surges": 4
+  },
+  "feature_engineering_prep": {
+    "engineered_columns": [
+      "Monday",
+      "Tuesday",
+      "Wednesday",
+      "Thursday",
+      "Friday",
+      "Saturday",
+      "Sunday",
+      "hour_sin",
+      "hour_cos",
+      "thermal_gradient_T2_Tout"
+    ],
+    "resulting_shape": {
+      "rows": 19735,
+      "columns": 39
+    },
+    "weekday_row_counts": {
+      "Monday": 2778,
+      "Tuesday": 2880,
+      "Wednesday": 2880,
+      "Thursday": 2880,
+      "Friday": 2845,
+      "Saturday": 2736,
+      "Sunday": 2736
+    },
+    "hour_cyclical_norm_check_max_error": 2.220446049250313e-16,
+    "thermal_gradient_T2_Tout_stats": {
+      "mean": 12.929554908489417,
+      "std": 3.821924599394778,
+      "min": 0.0,
+      "median": 12.9,
+      "max": 24.525
+    }
+  },
+  "multicollinearity_vif": {
+    "distinct_continuous_feature_count": 26,
+    "rv1_rv2_max_abs_diff": 0.0,
+    "count_vif_centered_gt_10": 15,
+    "count_vif_centered_gt_5": 20,
+    "exact_inf_features_when_duplicates_included": [
+      "T_out",
+      "T2",
+      "rv1",
+      "rv2",
+      "thermal_gradient_T2_Tout"
+    ],
+    "top_10_highest_vif_centered": [
+      {
+        "Feature": "T_out",
+        "VIF_Centered": 146.84370550879436,
+        "VIF_Uncentered": 399.81147030742204
+      },
+      {
+        "Feature": "Tdewpoint",
+        "VIF_Centered": 86.12942326986555,
+        "VIF_Uncentered": 132.47999130922835
+      },
+      {
+        "Feature": "RH_out",
+        "VIF_Centered": 49.23492386764163,
+        "VIF_Uncentered": 1298.5822118444269
+      },
+      {
+        "Feature": "T6",
+        "VIF_Centered": 33.46660878072562,
+        "VIF_Uncentered": 89.06350397315893
+      },
+      {
+        "Feature": "T2",
+        "VIF_Centered": 28.80601247496984,
+        "VIF_Uncentered": 2504.705964226222
+      },
+      {
+        "Feature": "T9",
+        "VIF_Centered": 28.27967733065174,
+        "VIF_Uncentered": 2594.657699029221
+      },
+      {
+        "Feature": "RH_2",
+        "VIF_Centered": 21.895290784675193,
+        "VIF_Uncentered": 2171.3868073941635
+      },
+      {
+        "Feature": "T1",
+        "VIF_Centered": 19.67168278516108,
+        "VIF_Uncentered": 3606.372780286817
+      },
+      {
+        "Feature": "T7",
+        "VIF_Centered": 17.502703102353575,
+        "VIF_Uncentered": 1614.2859098573156
+      },
+      {
+        "Feature": "RH_4",
+        "VIF_Centered": 17.12960355252047,
+        "VIF_Uncentered": 1394.0374501393721
+      }
+    ]
+  }
+}
