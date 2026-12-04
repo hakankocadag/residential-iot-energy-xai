@@ -232,7 +232,9 @@ def build_estimator(name: str, target_name: str) -> Any:
     if name == "OLS":
         return LinearRegression(n_jobs=-1)
     if name == "LassoCV":
-        # Use L1 alpha grid that guarantees noise pruning (rv1/rv2 = 0) while maximizing CV R2
+        # Restricted L1 alpha grid. Its lower bound is high enough that rv1/rv2 end up at exactly 0
+        # in the engineered Log1p/Raw pipelines; with a wider grid (e.g. np.logspace(-5, 1, 60), as in
+        # src/04 Exp1) LassoCV selects a smaller alpha and keeps a tiny non-zero rv1 coefficient.
         alphas = (
             np.logspace(-2.45, 0.5, 30)
             if target_name == "Log1p_Wh"
@@ -397,7 +399,10 @@ def run_tournament(df: pd.DataFrame) -> tuple[pd.DataFrame, dict[str, Any]]:
                 pred_te_fit = fitted_pipe.predict(x_te)
                 resid_te_fit = y_te_log - pred_te_fit
                 smear_factor = float(np.mean(np.exp(y_tr_log - pred_tr_fit)))
-                pred_te_wh_smear = np.clip(smear_factor * safe_expm1(pred_te_fit), 0.0, None)
+                # Duan (1983) smearing for a log1p target: y_hat = s * exp(p) - 1 (not s * (exp(p) - 1))
+                pred_te_wh_smear = np.clip(
+                    smear_factor * np.exp(np.clip(pred_te_fit, -0.999999, 15.0)) - 1.0, 0.0, None
+                )
                 smear_rmse = float(np.sqrt(mean_squared_error(y_te_wh, pred_te_wh_smear)))
             else:
                 resid_te_fit = y_te_wh - pred_te_wh
@@ -417,11 +422,14 @@ def run_tournament(df: pd.DataFrame) -> tuple[pd.DataFrame, dict[str, Any]]:
                 rv_zeroed = bool(abs(coef_rv1) < 1e-7 and abs(coef_rv2) < 1e-7)
                 active_features = int(np.sum(np.abs(coefs.to_numpy()) > 1e-7))
 
-            m_tr = compute_wh_metrics(y_tr_wh, pred_tr_wh, n_features=effective_dim)
-            m_te = compute_wh_metrics(y_te_wh, pred_te_wh, n_features=effective_dim)
+            # Adjusted R^2 uses the number of non-zero coefficients for linear models (the usual
+            # degrees-of-freedom estimate for the Lasso; same convention as src/04) and the full
+            # input dimension for tree ensembles.
+            m_tr = compute_wh_metrics(y_tr_wh, pred_tr_wh, n_features=active_features)
+            m_te = compute_wh_metrics(y_te_wh, pred_te_wh, n_features=active_features)
             log_r2_te = float(r2_score(y_te_log, np.log1p(pred_te_wh)))
             log_adj_r2_te = float(
-                1.0 - (1.0 - log_r2_te) * (len(y_te_log) - 1) / (len(y_te_log) - effective_dim - 1)
+                1.0 - (1.0 - log_r2_te) * (len(y_te_log) - 1) / (len(y_te_log) - active_features - 1)
             )
 
             overfit_gap = float(m_tr["R2"] - m_te["R2"])
@@ -794,7 +802,8 @@ def run_kfold_cv(df: pd.DataFrame) -> pd.DataFrame:
             else:
                 model = pipe
             model.fit(x_mat[tr_idx], y[tr_idx])
-            pred = model.predict(x_mat[va_idx])
+            # Clip at 0 Wh exactly as in the holdout evaluation (appliance energy cannot be negative)
+            pred = np.clip(model.predict(x_mat[va_idx]), 0.0, None)
             rmses.append(float(np.sqrt(mean_squared_error(y[va_idx], pred))))
             maes.append(float(mean_absolute_error(y[va_idx], pred)))
             r2s.append(float(r2_score(y[va_idx], pred)))

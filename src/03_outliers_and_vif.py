@@ -12,6 +12,7 @@ Performs:
 
 from __future__ import annotations
 
+import inspect
 import json
 import warnings
 from pathlib import Path
@@ -24,6 +25,17 @@ from sklearn.neighbors import LocalOutlierFactor
 from sklearn.preprocessing import StandardScaler
 from statsmodels.stats.outliers_influence import variance_inflation_factor
 from statsmodels.tools.tools import add_constant
+
+# statsmodels >= 0.15 standardizes columns inside variance_inflation_factor by default, which turns
+# the "uncentered" VIF into a centered one, and caps R^2 at 1 - 1e-15 so exact collinearity yields
+# ~1e15 instead of inf. Pass standardize=False where supported and map huge values to inf so the
+# outputs are identical on statsmodels 0.14 and 0.15+.
+_VIF_KWARGS = (
+    {"standardize": False}
+    if "standardize" in inspect.signature(variance_inflation_factor).parameters
+    else {}
+)
+VIF_INF_THRESHOLD = 1e10
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DATA_PATH = PROJECT_ROOT / "data" / "energydata_complete.csv"
@@ -180,7 +192,8 @@ def engineer_features(df: pd.DataFrame) -> tuple[pd.DataFrame, dict[str, Any]]:
     for col in DAY_ORDER:
         feat_df[col] = weekday_dummies[col]
 
-    hour = feat_df["date"].dt.hour.astype(float)
+    # Continuous time of day (hours + minutes), consistent with NSM / 86400 in src/04 and src/05
+    hour = feat_df["date"].dt.hour.astype(float) + feat_df["date"].dt.minute.astype(float) / 60.0
     feat_df["hour_sin"] = np.sin(2.0 * np.pi * hour / 24.0)
     feat_df["hour_cos"] = np.cos(2.0 * np.pi * hour / 24.0)
     feat_df["thermal_gradient_T2_Tout"] = feat_df["T2"] - feat_df["T_out"]
@@ -222,10 +235,11 @@ def _compute_vif_series(df_features: pd.DataFrame, with_constant: bool) -> dict[
     results: dict[str, float] = {}
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", RuntimeWarning)
+        warnings.simplefilter("ignore", UserWarning)  # statsmodels >= 0.15 condition-number warning
         for idx in range(start_idx, len(col_names)):
             feat_name = col_names[idx]
-            vif_val = float(variance_inflation_factor(x_arr, idx))
-            results[feat_name] = vif_val
+            vif_val = float(variance_inflation_factor(x_arr, idx, **_VIF_KWARGS))
+            results[feat_name] = float("inf") if vif_val >= VIF_INF_THRESHOLD else vif_val
     return results
 
 

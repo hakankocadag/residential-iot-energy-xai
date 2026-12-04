@@ -5,9 +5,9 @@ Produces:
      - outputs/figures/09_2d_floorplan_shap_heatmap.png (300 DPI)
        High-resolution architectural 2-floor schematic (Floor 1 Ground + Floor 2 Upper
        & North Exterior, modeled after Figs. 5-6 of Candanedo et al., 2017) colored by
-       verified TreeSHAP & LinearSHAP attribution, contrasting the Top-3 Kept Nodes
-       (T3 Laundry, T2 Living Room, T8 Teen Room 2 -> 66.7% hardware cost saved,
-       96.3% R^2 retained) against the 6 Pruned Nodes.
+       TreeSHAP attribution (LinearSHAP shares shown alongside), contrasting the
+       TreeSHAP Top-3 Kept Nodes (66.7% hardware cost saved; retained R^2 read from
+       the Exp4 Pareto sweep) against the 6 Pruned Nodes.
   2. Live Presentation Deliverable:
      - presentation/interactive_3d_house_digital_twin.html
        Self-contained, offline-capable interactive 6-view presentation deck and 3D
@@ -27,13 +27,14 @@ import matplotlib.cm as cm
 import matplotlib.colors as mcolors
 import matplotlib.patches as mpatches
 import matplotlib.pyplot as plt
-import numpy as np
+import pandas as pd
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 SUMMARIES_DIR = PROJECT_ROOT / "outputs" / "summaries"
 TABLES_DIR = PROJECT_ROOT / "outputs" / "tables"
 FIGURES_DIR = PROJECT_ROOT / "outputs" / "figures"
 PRESENTATION_DIR = PROJECT_ROOT / "presentation"
+DATA_PATH = PROJECT_ROOT / "data" / "energydata_complete.csv"
 
 LITERATURE_JSON = SUMMARIES_DIR / "literature_experiment_summary.json"
 TOURNAMENT_JSON = SUMMARIES_DIR / "pipeline_tournament_summary.json"
@@ -80,7 +81,8 @@ ROOM_METADATA: dict[int, dict[str, Any]] = {
     6: {
         "code": "T6 / RH_6",
         "name": "North Exterior",
-        "floor": 2,
+        "floor": 2,  # drawn beside the upper floor; the node itself is outdoors
+        "exterior": True,
         "appliances": "Exterior north-facade weather node (collinear with airport T_out, r = 0.975)",
         "rect": (3.0, 36.0, 19.0, 44.0),
     },
@@ -108,6 +110,40 @@ ROOM_METADATA: dict[int, dict[str, Any]] = {
 }
 
 
+ZONE_RATIONALE: dict[int, str] = {
+    3: "Houses high-draw washer, tumble dryer, upright freezer, small fridge, 160-bottle wine cellar & NAS.",
+    2: "Primary family occupancy hub (138 cm TV, DVR/DVD, laptop, blinds) + central HRV thermal coupling.",
+    8: "Upper-floor evening PC/monitor activity; correlates with the other bedrooms ({proxy}).",
+}
+
+
+def _tree_top3_ids(zones_list: list[dict[str, Any]]) -> list[int]:
+    """Zone IDs ranked 1..3 by TreeSHAP share."""
+    ranked = sorted(zones_list, key=lambda z: int(z["Rank_TreeSHAP"]))
+    return [int(z["Zone_ID"]) for z in ranked[:3]]
+
+
+def _linear_top3_ids(zones_list: list[dict[str, Any]]) -> list[int]:
+    """Zone IDs ranked 1..3 by LinearSHAP share."""
+    ranked = sorted(zones_list, key=lambda z: -float(z["LinearSHAP_Share_pct"]))
+    return [int(z["Zone_ID"]) for z in ranked[:3]]
+
+
+def _t8_proxy_text() -> str:
+    """Pearson r of T8 with the other upstairs bedrooms, computed from the dataset."""
+    df = pd.read_csv(DATA_PATH, usecols=["T7", "T8", "T9"])
+    r87 = float(df["T8"].corr(df["T7"]))
+    r89 = float(df["T8"].corr(df["T9"]))
+    return f"r = {r87:.2f} with T7, {r89:.2f} with T9"
+
+
+def _zone_rationale(z_id: int, proxy_text: str) -> str:
+    """Physical rationale text for a kept zone."""
+    if z_id in ZONE_RATIONALE:
+        return ZONE_RATIONALE[z_id].format(proxy=proxy_text)
+    return ROOM_METADATA[z_id]["appliances"]
+
+
 def generate_2d_floorplan_shap_heatmap(lit_data: dict[str, Any], out_path: Path) -> None:
     """Render figures/09_2d_floorplan_shap_heatmap.png at 300 DPI."""
     exp4 = lit_data["experiment_4_shap_sensor_placement"]
@@ -116,7 +152,23 @@ def generate_2d_floorplan_shap_heatmap(lit_data: dict[str, Any], out_path: Path)
     top3_info = exp4["top3_env_summary"]
 
     zone_by_id = {int(z["Zone_ID"]): z for z in zones_list}
-    top3_ids = {3, 2, 8}  # Rank #1 Laundry (T3), Rank #2 Living (T2), Rank #3 Teen Rm 2 (T8)
+    top3_order = _tree_top3_ids(zones_list)
+    top3_ids = set(top3_order)
+    top3_label = " + ".join(f"T{z}" for z in top3_order)
+    proxy_text = _t8_proxy_text()
+    vif_df = pd.read_csv(TABLES_DIR / "vif_table.csv")
+    indoor_t = [f"T{i}" for i in ROOM_METADATA if not ROOM_METADATA[i].get("exterior")]
+    indoor_vif = vif_df[vif_df["Feature"].isin(indoor_t)].sort_values("VIF_Centered", ascending=False).iloc[0]
+    indoor_vif_max = float(indoor_vif["VIF_Centered"])
+    indoor_vif_feat = str(indoor_vif["Feature"])
+
+    def kept_on_floor(floor_num: int) -> str:
+        parts = []
+        for rank, z_id in enumerate(top3_order, start=1):
+            if ROOM_METADATA[z_id]["floor"] == floor_num:
+                share = float(zone_by_id[z_id]["TreeSHAP_Share_pct"])
+                parts.append(f"#{rank} {ROOM_METADATA[z_id]['name']} (T{z_id}/RH_{z_id}: {share:.1f}%)")
+        return ", ".join(parts) if parts else "no kept nodes"
 
     plt.rcParams.update({"font.family": "DejaVu Sans"})
     fig = plt.figure(figsize=(18, 11.2))
@@ -353,7 +405,7 @@ def generate_2d_floorplan_shap_heatmap(lit_data: dict[str, Any], out_path: Path)
         ax_f1,
         floor_num=1,
         title="FLOOR 1 · GROUND LEVEL (4 ZigBee Nodes + Coordinator C)",
-        subtitle="Contains #1 Laundry (T3/RH_3: 18.2%) & #2 Living Room (T2/RH_2: 15.8%) — 2 of 3 Optimal Nodes",
+        subtitle=f"Kept: {kept_on_floor(1)}",
     )
 
     # Top Right: Floor 2
@@ -362,7 +414,7 @@ def generate_2d_floorplan_shap_heatmap(lit_data: dict[str, Any], out_path: Path)
         ax_f2,
         floor_num=2,
         title="FLOOR 2 · UPPER LEVEL + NORTH EXTERIOR (5 ZigBee Nodes)",
-        subtitle="Contains #3 Teen Room 2 (T8/RH_8: 13.2%) — 4 Collinear Bedroom/Bath/Ext. Nodes Pruned",
+        subtitle=f"Kept: {kept_on_floor(2)}",
     )
 
     # Bottom Left: Pareto Table & Physical Equipment Rationale
@@ -384,7 +436,7 @@ def generate_2d_floorplan_shap_heatmap(lit_data: dict[str, Any], out_path: Path)
     ax_tbl.text(
         4.0,
         90.5,
-        "SOLVING SECTION 3.6: WHY TOP-3 ZONES CAPTURE 96.3% OF FULL-HOUSE R²",
+        f"SOLVING SECTION 3.6: WHY TOP-3 ZONES CAPTURE {top3_info['env_r2_retained_pct']:.1f}% OF FULL-HOUSE R²",
         fontsize=10.5,
         fontweight="bold",
         color="#0F172A",
@@ -393,23 +445,18 @@ def generate_2d_floorplan_shap_heatmap(lit_data: dict[str, Any], out_path: Path)
 
     summary_lines = [
         (
-            "1. #1 Laundry Room (T3/RH_3 — 18.2% TreeSHAP | 25.2% LinearSHAP):",
-            "   Houses high-draw washer, tumble dryer, upright freezer, small fridge, 160-bottle wine cellar & NAS.",
+            f"{rank}. #{rank} {ROOM_METADATA[z_id]['name']} (T{z_id}/RH_{z_id} — "
+            f"{float(zone_by_id[z_id]['TreeSHAP_Share_pct']):.1f}% TreeSHAP | "
+            f"{float(zone_by_id[z_id]['LinearSHAP_Share_pct']):.1f}% LinearSHAP):",
+            "   " + _zone_rationale(z_id, proxy_text),
             "#059669",
-        ),
-        (
-            "2. #2 Living Room (T2/RH_2 — 15.8% TreeSHAP | 20.1% LinearSHAP):",
-            "   Primary family occupancy hub (138 cm TV, DVR/DVD, laptop, blinds) + central HRV thermal coupling.",
-            "#059669",
-        ),
-        (
-            "3. #3 Teenager Room 2 (T8/RH_8 — 13.2% TreeSHAP | 16.0% LinearSHAP):",
-            "   Captures upper-floor evening desktop PC/monitor activity and acts as thermal proxy for T7/T9 (r > 0.88).",
-            "#059669",
-        ),
+        )
+        for rank, z_id in enumerate(top3_order, start=1)
+    ] + [
         (
             "4. Why 6 Nodes Can Be Pruned (66.7% IoT Hardware Cost Reduction):",
-            f"   HRV ventilation homogenizes indoor temperatures (VIF up to 146.8). Keeping only T3+T2+T8 retains\n"
+            f"   HRV couples indoor temperatures (max indoor VIF {indoor_vif_max:.1f}, {indoor_vif_feat}). "
+            f"Keeping only {top3_label.replace(' ', '')} retains\n"
             f"   {top3_info['env_r2_retained_pct']:.1f}% of R² ({top3_info['env_test_r2']:.4f} vs {pareto_list[-1]['env_test_r2']:.4f}) and "
             f"{top3_info['env_rmse_retained_pct']:.1f}% of RMSE efficiency ({top3_info['env_test_rmse']:.2f} vs {pareto_list[-1]['env_test_rmse']:.2f} Wh).",
             "#1E3A8A",
@@ -438,7 +485,7 @@ def generate_2d_floorplan_shap_heatmap(lit_data: dict[str, Any], out_path: Path)
     ax_par.axvline(3, color="#D97706", linestyle="--", linewidth=2.0)
 
     ax_par.annotate(
-        f"Optimal k = 3 (T3 + T2 + T8)\n• 66.7% Hardware Saved\n• {top3_info['env_r2_retained_pct']:.1f}% R² Retained\n• {top3_info['env_rmse_retained_pct']:.1f}% RMSE Efficiency",
+        f"Optimal k = 3 ({top3_label})\n• 66.7% Hardware Saved\n• {top3_info['env_r2_retained_pct']:.1f}% R² Retained\n• {top3_info['env_rmse_retained_pct']:.1f}% RMSE Efficiency",
         xy=(3, top3_info["env_r2_retained_pct"]),
         xytext=(4.1, 78.0),
         arrowprops={"arrowstyle": "->", "color": "#D97706", "lw": 1.8},
@@ -482,12 +529,41 @@ def generate_2d_floorplan_shap_heatmap(lit_data: dict[str, Any], out_path: Path)
     print(f"[INFO] Saved 2D Floor-Plan SHAP Heatmap to {out_path}")
 
 
+def _read_csv_rows(path: Path) -> list[dict[str, str]]:
+    """Read a CSV output table into a list of string dictionaries."""
+    import csv
+
+    with path.open("r", encoding="utf-8") as f:
+        return list(csv.DictReader(f))
+
+
+def _find_lit_row(
+    rows: list[dict[str, str]],
+    experiment: str,
+    model: str,
+    split: str,
+    feature_set: str | None = None,
+) -> dict[str, str]:
+    """Return the single literature-results row matching the given keys (fail loudly otherwise)."""
+    hits = [
+        r
+        for r in rows
+        if r["Experiment"] == experiment
+        and r["Model"] == model
+        and r["Split"] == split
+        and (feature_set is None or r["Feature_Set"] == feature_set)
+    ]
+    if len(hits) != 1:
+        raise KeyError(f"Expected 1 row for {experiment}/{model}/{split}/{feature_set}, found {len(hits)}")
+    return hits[0]
+
+
 def generate_interactive_3d_digital_twin_html(
     lit_data: dict[str, Any],
     tourn_data: dict[str, Any],
     out_path: Path,
 ) -> None:
-    """Create reports/interactive_3d_house_digital_twin.html (4-view minimal presentation deck)."""
+    """Create presentation/interactive_3d_house_digital_twin.html (6-view presentation deck)."""
     import csv
 
     exp4 = lit_data["experiment_4_shap_sensor_placement"]
@@ -579,6 +655,7 @@ def generate_interactive_3d_digital_twin_html(
                 "code": meta["code"],
                 "name": meta["name"],
                 "floor": meta["floor"],
+                "exterior": bool(meta.get("exterior", False)),
                 "appliances": meta["appliances"],
                 "rank": int(z_stat["Rank_TreeSHAP"]),
                 "tree_shap_total": round(float(z_stat["TreeSHAP_Total"]), 3),
@@ -627,170 +704,227 @@ def generate_interactive_3d_digital_twin_html(
         ],
     }
 
+    # ------------------------------------------------------------------
+    # Phase 3 (RQ1-RQ3) payload: every number is read from the committed
+    # output tables so the deck cannot drift from the CSV/JSON results.
+    # ------------------------------------------------------------------
+    lit_rows = _read_csv_rows(TABLES_DIR / "literature_experiment_results.csv")
+    board_rows = {r["Pipeline_Code"]: r for r in _read_csv_rows(TABLES_DIR / "focused_24_pipeline_leaderboard.csv")}
+
+    def lit(experiment: str, model: str, split: str, feature_set: str | None = None) -> dict[str, str]:
+        return _find_lit_row(lit_rows, experiment, model, split, feature_set)
+
+    def fnum(row: dict[str, str], col: str, nd: int) -> float:
+        return round(float(row[col]), nd)
+
+    exp1_models = lit_data["experiment_1_linear_fix"]["models"]
+    ols_paper = exp1_models["OLS_Paper_Raw"]
+    lasso_exp1 = exp1_models.get("LassoCV_Engineered_Log1p", {})
+
+    rq1_models = [
+        {
+            "name": "2017 Paper OLS (Raw Wh)",
+            "code": "Exp1 OLS_Paper_Raw",
+            "target": "Raw_Wh",
+            "active": int(ols_paper["active_features"]),
+            "total": int(ols_paper["total_features"]),
+            "wh_r2": round(float(ols_paper["wh_direct_test"]["R2"]), 4),
+            "log_r2": None,
+            "rmse": round(float(ols_paper["wh_direct_test"]["RMSE"]), 2),
+            "mae": round(float(ols_paper["wh_direct_test"]["MAE"]), 2),
+            "qq_r2": round(float(ols_paper["residual_normality"]["qq_r2"]), 4),
+            "rv1": round(float(ols_paper["coef_rv1"]), 4),
+            "rv2": round(float(ols_paper["coef_rv2"]), 4),
+        }
+    ]
+    rq1_names = {
+        "P09": "Engineered OLS (Raw Wh)",
+        "P10": "Engineered LassoCV (Raw Wh)",
+        "P13": "Engineered OLS (Log1p Wh)",
+        "P14": "Engineered LassoCV (Log1p Wh)",
+    }
+    for code, name in rq1_names.items():
+        r = board_rows[code]
+        is_log = r["Target_Transform"] == "Log1p_Wh"
+        rq1_models.append(
+            {
+                "name": name,
+                "code": code,
+                "target": r["Target_Transform"],
+                "active": int(r["Active_Features"]),
+                "total": int(r["Feature_Dim"]),
+                "wh_r2": fnum(r, "Test_R2", 4),
+                # Log1p-scale R^2 is only meaningful for models fitted on the Log1p target.
+                "log_r2": fnum(r, "Test_Log1p_R2", 4) if is_log else None,
+                "rmse": fnum(r, "Test_RMSE", 2),
+                "mae": fnum(r, "Test_MAE", 2),
+                "qq_r2": fnum(r, "Resid_QQ_R2", 4),
+                "rv1": round(abs(float(r["Coef_rv1"])), 4),
+                "rv2": round(abs(float(r["Coef_rv2"])), 4),
+            }
+        )
+    paper_ols = lit("Paper_Baseline", "Paper_LM_OLS", "Random_75_25_Paper")
+    rq1_meta = {
+        "paper_ols_r2": fnum(paper_ols, "Test_R2", 2),
+        "paper_ols_mae": fnum(paper_ols, "Test_MAE", 2),
+        "p13_mae": fnum(board_rows["P13"], "Test_MAE", 2),
+        "p14_mae": fnum(board_rows["P14"], "Test_MAE", 2),
+        "exp1_lasso_rv1": round(float(lasso_exp1.get("coef_rv1", float("nan"))), 4),
+    }
+
+    leak = lit_data["experiment_2_overfitting_and_leakage"]
+    ac = leak["autocorrelations"]
+    ac_labels = [
+        ("Press_mm_hg", "Press_mm_hg (Airport Hourly Interp.)"),
+        ("T_out", "T_out (Airport Hourly Interp.)"),
+        ("T1", "T1 (Kitchen ZigBee Node)"),
+        ("T2", "T2 (Living Room ZigBee Node)"),
+        ("RH_out", "RH_out (Airport Hourly Interp.)"),
+        ("Appliances", "Appliances (Target Wh)"),
+    ]
+    split_specs = [
+        (
+            "Unregularized GBM, paper-style (XGBoost, 1,500 trees, d=5)",
+            ("Exp2_Overfit_Leakage", "GBM_Unregularized_PaperStyle", None),
+        ),
+        ("Regularized XGBoost (Raw Wh)", ("Exp2_Overfit_Leakage", "XGBoost_Regularized_Raw", None)),
+        ("Regularized LightGBM (Log1p fit, Wh metrics)", ("Exp2_Overfit_Leakage", "LightGBM_Regularized_Log1p", None)),
+        (
+            "LassoCV (Log1p fit, Wh metrics, Exp3 S1)",
+            ("Exp3_Ablation", "LassoCV_Log1p_Wh", "Subset1_Full_With_Lights"),
+        ),
+    ]
+    split_comparison = []
+    for label, (exp_name, model_name, fset) in split_specs:
+        rr = lit(exp_name, model_name, "Random_75_25", fset)
+        rc = lit(exp_name, model_name, "Chronological_75_25", fset)
+        split_comparison.append(
+            {
+                "model": label,
+                "rand_train_r2": fnum(rr, "Train_R2", 4),
+                "rand_test_r2": fnum(rr, "Test_R2", 4),
+                "rand_rmse": fnum(rr, "Test_RMSE", 2),
+                "chrono_test_r2": fnum(rc, "Test_R2", 4),
+                "chrono_rmse": fnum(rc, "Test_RMSE", 2),
+            }
+        )
+    paper_gbm_full = lit("Paper_Baseline", "Paper_GBM_Full", "Random_75_25_Paper")
+
+    ablation_specs = [
+        ("S1 · Full Feature Set (With lights)", "9 ZigBee Rooms + Airport Weather + Time + lights",
+         "Subset1_Full_With_Lights", "Paper_GBM_Full"),
+        ("S2 · No 'lights' Sub-Meter", "9 ZigBee Rooms + Airport Weather + Time (No lights)",
+         "Subset2_No_Lights", "Paper_GBM_NoLights"),
+        ("S3 · Indoor ZigBee WSN + Time Only", "9 ZigBee Rooms + Cyclical Time (No Weather, No lights)",
+         "Subset3_WSN_Time_Only", "Paper_GBM_WSN_Only"),
+        ("S4 · Airport Weather + Time Only", "Chievres Weather + Cyclical Time (No Indoor WSN)",
+         "Subset4_Weather_Time_Only", "Paper_GBM_Weather_Time_Only"),
+    ]
+    rq3_ablation = []
+    for subset_label, features_label, fset, paper_model in ablation_specs:
+        xg = lit("Exp3_Ablation", "XGBoost_Regularized", "Random_75_25", fset)
+        xg_c = lit("Exp3_Ablation", "XGBoost_Regularized", "Chronological_75_25", fset)
+        pg = lit("Paper_Baseline", paper_model, "Random_75_25_Paper")
+        la_log = lit("Exp3_Ablation", "LassoCV_Log1p", "Random_75_25", fset)
+        la_wh = lit("Exp3_Ablation", "LassoCV_Log1p_Wh", "Random_75_25", fset)
+        rq3_ablation.append(
+            {
+                "subset": subset_label,
+                "features": features_label,
+                "xgb_r2": fnum(xg, "Test_R2", 4),
+                "xgb_rmse": fnum(xg, "Test_RMSE", 2),
+                "xgb_mae": fnum(xg, "Test_MAE", 2),
+                "xgb_chrono_r2": fnum(xg_c, "Test_R2", 4),
+                "paper_gbm_r2": fnum(pg, "Test_R2", 2),
+                "paper_gbm_rmse": fnum(pg, "Test_RMSE", 2),
+                "lasso_log_r2": fnum(la_log, "Test_R2", 4),
+                "lasso_wh_r2": fnum(la_wh, "Test_R2", 4),
+                "lasso_mae": fnum(la_wh, "Test_MAE", 2),
+            }
+        )
+
     phase3_payload = {
-        "rq1_models": [
-            {
-                "name": "2017 Paper OLS (Raw Wh)",
-                "code": "OLS_Paper_Raw",
-                "target": "Raw_Wh",
-                "active": 35,
-                "total": 35,
-                "wh_r2": 0.1638,
-                "log_r2": 0.1638,
-                "rmse": 91.16,
-                "mae": 52.97,
-                "qq_r2": 0.6875,
-                "rv1": 0.1781,
-                "rv2": 0.1781,
-            },
-            {
-                "name": "Engineered OLS (Raw Wh)",
-                "code": "P09_OLS_Raw",
-                "target": "Raw_Wh",
-                "active": 64,
-                "total": 64,
-                "wh_r2": 0.2241,
-                "log_r2": 0.2241,
-                "rmse": 87.81,
-                "mae": 51.23,
-                "qq_r2": 0.7129,
-                "rv1": 0.2551,
-                "rv2": 0.2551,
-            },
-            {
-                "name": "Engineered LassoCV (Raw Wh)",
-                "code": "P10_Lasso_Raw",
-                "target": "Raw_Wh",
-                "active": 33,
-                "total": 64,
-                "wh_r2": 0.2174,
-                "log_r2": 0.2174,
-                "rmse": 88.19,
-                "mae": 50.75,
-                "qq_r2": 0.6909,
-                "rv1": 0.0,
-                "rv2": 0.0,
-            },
-            {
-                "name": "Engineered OLS (Log1p Wh)",
-                "code": "P13_OLS_Log1p",
-                "target": "Log1p_Wh",
-                "active": 64,
-                "total": 64,
-                "wh_r2": 0.1768,
-                "log_r2": 0.3702,
-                "rmse": 89.01,
-                "mae": 42.41,
-                "qq_r2": 0.9295,
-                "rv1": 0.0019,
-                "rv2": 0.0019,
-            },
-            {
-                "name": "Engineered LassoCV (Log1p Wh)",
-                "code": "P14_Lasso_Log1p",
-                "target": "Log1p_Wh",
-                "active": 36,
-                "total": 64,
-                "wh_r2": 0.1695,
-                "log_r2": 0.3626,
-                "rmse": 89.03,
-                "mae": 42.41,
-                "qq_r2": 0.9244,
-                "rv1": 0.0,
-                "rv2": 0.0,
-            },
-        ],
+        "rq1_models": rq1_models,
+        "rq1_meta": rq1_meta,
         "rq2_leakage": {
             "autocorr": [
-                {"feature": "Press_mm_hg (Airport Hourly Interp.)", "lag1": 0.99996, "lag6": 0.99868},
-                {"feature": "T_out (Airport Hourly Interp.)", "lag1": 0.99956, "lag6": 0.98717},
-                {"feature": "T1 (Kitchen ZigBee Node)", "lag1": 0.99954, "lag6": 0.99205},
-                {"feature": "T2 (Living Room ZigBee Node)", "lag1": 0.99901, "lag6": 0.97663},
-                {"feature": "RH_out (Airport Hourly Interp.)", "lag1": 0.99827, "lag6": 0.95289},
-                {"feature": "Appliances (Target Wh)", "lag1": 0.75317, "lag6": 0.32366},
+                {
+                    "feature": label,
+                    "lag1": round(float(ac[key]["lag1_10min"]), 5),
+                    "lag6": round(float(ac[key]["lag6_1hr"]), 5),
+                }
+                for key, label in ac_labels
             ],
-            "split_comparison": [
-                {
-                    "model": "Paper-Style GBM (10,900 trees, d=5)",
-                    "rand_train_r2": 0.9700,
-                    "rand_test_r2": 0.5700,
-                    "rand_rmse": 66.65,
-                    "chrono_test_r2": -6.7468,
-                    "chrono_rmse": 245.49,
-                },
-                {
-                    "model": "Regularized XGBoost [P12] (Raw Wh)",
-                    "rand_train_r2": 0.9335,
-                    "rand_test_r2": 0.5927,
-                    "rand_rmse": 63.62,
-                    "chrono_test_r2": 0.0481,
-                    "chrono_rmse": 86.06,
-                },
-                {
-                    "model": "Regularized LightGBM (Log1p Wh)",
-                    "rand_train_r2": 0.8420,
-                    "rand_test_r2": 0.5430,
-                    "rand_rmse": 67.38,
-                    "chrono_test_r2": 0.1487,
-                    "chrono_rmse": 81.38,
-                },
-                {
-                    "model": "Interpretable LassoCV [P14] (Log1p Wh)",
-                    "rand_train_r2": 0.3710,
-                    "rand_test_r2": 0.3626,
-                    "rand_rmse": 89.03,
-                    "chrono_test_r2": 0.2602,
-                    "chrono_rmse": 80.75,
-                },
-            ],
+            "neighbor_pct": round(float(leak["random_split_neighbor_leakage"]["pct_with_10min_neighbor_in_train"]), 2),
+            "date_lookup_r2_random": round(float(leak["date_lookup_from_weather_nsm"]["press_weather_nsm_random_test_r2"]), 4),
+            "date_lookup_r2_chrono": round(float(leak["date_lookup_from_weather_nsm"]["press_weather_nsm_chrono_test_r2"]), 2),
+            "paper_gbm_trees": 10900,
+            "paper_gbm_train_r2": fnum(paper_gbm_full, "Train_R2", 2),
+            "paper_gbm_test_r2": fnum(paper_gbm_full, "Test_R2", 2),
+            "split_comparison": split_comparison,
         },
-        "rq3_ablation": [
-            {
-                "subset": "S1 · Full Feature Set (With lights)",
-                "features": "9 ZigBee Rooms + Airport Weather + Time + lights",
-                "xgb_r2": 0.5927,
-                "xgb_rmse": 63.62,
-                "xgb_mae": 31.09,
-                "paper_gbm_r2": 0.57,
-                "paper_gbm_rmse": 66.65,
-                "lasso_log_r2": 0.3684,
-                "lasso_mae": 42.38,
-            },
-            {
-                "subset": "S2 · No 'lights' Sub-Meter",
-                "features": "9 ZigBee Rooms + Airport Weather + Time (No lights)",
-                "xgb_r2": 0.5917,
-                "xgb_rmse": 63.70,
-                "xgb_mae": 31.25,
-                "paper_gbm_r2": 0.58,
-                "paper_gbm_rmse": 66.21,
-                "lasso_log_r2": 0.3492,
-                "lasso_mae": 42.73,
-            },
-            {
-                "subset": "S3 · Indoor ZigBee WSN + Time Only",
-                "features": "9 ZigBee Rooms + Cyclical Time (No Weather, No lights)",
-                "xgb_r2": 0.5600,
-                "xgb_rmse": 66.12,
-                "xgb_mae": 32.21,
-                "paper_gbm_r2": 0.54,
-                "paper_gbm_rmse": 68.59,
-                "lasso_log_r2": 0.3451,
-                "lasso_mae": 42.88,
-            },
-            {
-                "subset": "S4 · Airport Weather + Time Only",
-                "features": "Chievres Weather + Cyclical Time (No Indoor WSN)",
-                "xgb_r2": 0.5396,
-                "xgb_rmse": 67.64,
-                "xgb_mae": 35.46,
-                "paper_gbm_r2": 0.44,
-                "paper_gbm_rmse": 74.54,
-                "lasso_log_r2": 0.2522,
-                "lasso_mae": 44.29,
-            },
-        ],
+        "rq3_ablation": rq3_ablation,
     }
+
+    # ---- values interpolated into the static HTML text below ----
+    with (SUMMARIES_DIR / "audit_summary.json").open("r", encoding="utf-8") as f:
+        audit_data = json.load(f)
+    file_mb = float(audit_data["file_size_bytes"]) / 1e6
+    tgt_stats = audit_data["target_statistics"]["Appliances_raw_Wh"]
+    tgt_min, tgt_max = float(tgt_stats["min"]), float(tgt_stats["max"])
+    top3_info = exp4["top3_env_summary"]
+    tree_top3 = _tree_top3_ids(zones_list)
+    lin_top3 = _linear_top3_ids(zones_list)
+    tree_top3_txt = ", ".join(f"T{z}" for z in tree_top3)
+    lin_top3_txt = ", ".join(f"T{z}" for z in lin_top3)
+    proxy_text = _t8_proxy_text()
+    if tree_top3 == lin_top3:
+        shap_agree_txt = f"TreeSHAP &amp; LinearSHAP Top-3 agree ({tree_top3_txt})"
+    else:
+        n_same = sum(a == b for a, b in zip(tree_top3, lin_top3))
+        shap_agree_txt = (
+            f"TreeSHAP Top-3 ({tree_top3_txt}); LinearSHAP Top-3 ({lin_top3_txt}) "
+            f"matches on {n_same} of 3 ranks"
+        )
+    chrono_lasso_wh = lit("Exp3_Ablation", "LassoCV_Log1p_Wh", "Chronological_75_25", "Subset2_No_Lights")
+    chrono_lasso_log = lit("Exp3_Ablation", "LassoCV_Log1p", "Chronological_75_25", "Subset2_No_Lights")
+    chrono_lgbm = lit("Exp2_Overfit_Leakage", "LightGBM_Regularized_Log1p", "Chronological_75_25")
+    # Headline numbers for the static scorecard, summary and selector text
+    kcv = {r["code"]: r for r in kfold_cv_list}
+    p12_row, p16_row = board_rows["P12"], board_rows["P16"]
+    p12_rmse = float(p12_row["Test_RMSE"])
+    p12_r2 = float(p12_row["Test_R2"])
+    p16_mae = float(p16_row["Test_MAE"])
+    peak_adj_r2 = max(p["adj_r2"] for p in pipelines_24)
+    paper_gbm_rmse = float(paper_gbm_full["Test_RMSE"])
+    paper_gbm_mae = float(paper_gbm_full["Test_MAE"])
+    rmse_vs_paper = p12_rmse - paper_gbm_rmse
+    mae_vs_paper = p16_mae - paper_gbm_mae
+    mae_vs_paper_pct = 100.0 * mae_vs_paper / paper_gbm_mae
+    lookup = leak["date_lookup_from_weather_nsm"]
+    lookup_r2_rand = float(lookup["press_weather_nsm_random_test_r2"])
+    lookup_r2_chrono = float(lookup["press_weather_nsm_chrono_test_r2"])
+    level_txt ={1: "Level 01 (Ground)", 2: "Level 02 (Upper)"}
+    lin_rank = {
+        int(q["Zone_ID"]): i
+        for i, q in enumerate(sorted(zones_list, key=lambda q: -float(q["LinearSHAP_Share_pct"])), start=1)
+    }
+    deploy_cards = []
+    for rank, z_id in enumerate(tree_top3, start=1):
+        z = zone_by_id[z_id]
+        meta = ROOM_METADATA[z_id]
+        deploy_cards.append(
+            f"""
+          <div style="padding:16px; border-radius:8px; border:1.5px solid #0d9488; background:var(--accent-soft);">
+            <div class="mono" style="font-size:11px; color:#0f766e; font-weight:700;">NODE #{rank} · {float(z["TreeSHAP_Share_pct"]):.2f}% TreeSHAP</div>
+            <div style="font-size:15px; font-weight:600; margin-top:4px;">{meta["code"]} · {meta["name"]}</div>
+            <div class="mono" style="font-size:11px; color:var(--ink-secondary); margin-top:2px;">{"Exterior" if meta.get("exterior") else level_txt[meta["floor"]]} · LinearSHAP {float(z["LinearSHAP_Share_pct"]):.2f}% (rank #{lin_rank[z_id]})</div>
+            <div style="font-size:11.5px; color:var(--ink-secondary); margin-top:8px;">
+              {_zone_rationale(z_id, proxy_text).replace("&", "&amp;")}
+            </div>
+          </div>"""
+        )
+    deploy_cards_html = "\n".join(deploy_cards)
 
     payload_json = json.dumps(
         {
@@ -863,7 +997,7 @@ def generate_interactive_3d_digital_twin_html(
   .panel.left {{ border-right: 1px solid var(--border); }}
   .panel.right {{ border-left: 1px solid var(--border); }}
 
-  /* 4-View Deck Switcher at Top of Left Sidebar */
+  /* 6-View Deck Switcher at Top of Left Sidebar */
   .deck-nav {{
     display: grid;
     grid-template-columns: 1fr 1fr;
@@ -1511,8 +1645,8 @@ function renderView0() {{
           <div class="kpi-val">19,735</div>
         </div>
         <div class="kpi-box">
-          <div class="kpi-label">Features (Raw→Eng)</div>
-          <div class="kpi-val">29 → 64</div>
+          <div class="kpi-label">Predictors (Raw→Eng)</div>
+          <div class="kpi-val">27 → 64</div>
         </div>
         <div class="kpi-box">
           <div class="kpi-label">Models &amp; Grid</div>
@@ -1549,7 +1683,7 @@ function renderView0() {{
             <div class="mono" style="font-size:10.5px; color:var(--ink-muted); text-transform:uppercase; font-weight:600;">Project Aim &amp; Physical Dataset</div>
             <div style="font-weight:600; font-size:13.5px; margin-top:4px;">280 m² Two-Floor Passive House (Stambruges, Belgium)</div>
             <div style="font-size:12px; color:var(--ink-secondary); margin-top:6px; line-height:1.5;">
-              Predict 10-minute whole-house <code>Appliances</code> demand (Wh) across <strong>19,735 instances × 29 features</strong> (11.9 MB; zero missing values; Jan–May 2016) from a 9-room ZigBee WSN (<code>T1–T9</code>, <code>RH_1–RH_9</code>) and Chievres Airport meteorology, while minimizing hardware sensor count.
+              Predict 10-minute whole-house <code>Appliances</code> demand (Wh) across <strong>19,735 instances × 29 columns (27 predictors)</strong> ({file_mb:.2f} MB; zero missing values; Jan–May 2016) from a 9-room ZigBee WSN (<code>T1–T9</code>, <code>RH_1–RH_9</code>) and Chievres Airport meteorology, while minimizing hardware sensor count.
             </div>
           </div>
 
@@ -1557,7 +1691,7 @@ function renderView0() {{
             <div class="mono" style="font-size:10.5px; color:#0f766e; text-transform:uppercase; font-weight:700;">Methodological Novelty</div>
             <div style="font-weight:600; font-size:13.5px; margin-top:4px;">Physics Engineering + 5-Fold Validated 24-Pipeline Grid + XAI Pruning</div>
             <div style="font-size:12px; color:var(--ink-secondary); margin-top:6px; line-height:1.5;">
-              <strong>1. Thermodynamic &amp; Fourier Features (64 predictors):</strong> Envelope ΔT, humidity gradients, vapor pressure &amp; diurnal harmonics.<br/>
+              <strong>1. Thermodynamic &amp; Fourier Features (64 predictors):</strong> Envelope ΔT, humidity gradients, T×RH interaction indices &amp; diurnal harmonics.<br/>
               <strong>2. Dual-Metric Wh Tournament:</strong> 4 model families (<code>OLS</code>, <code>LassoCV</code>, <code>RF</code>, <code>XGBoost</code>) validated via <strong>5-fold CV</strong>, 75/25 holdout, and chronological split.<br/>
               <strong>3. Cross-Family SHAP Pruning:</strong> Solves Candanedo Section 3.6 by cutting 66.7% of room nodes (<code>k = 3</code>).
             </div>
@@ -1580,7 +1714,7 @@ function renderView0() {{
           <div style="padding:12px 14px; border-radius:8px; border:1px solid var(--border); background:var(--surface-muted);">
             <div class="mono" style="font-size:10px; color:#0f766e; font-weight:700;">BOOSTED TREES &amp; DEEP LEARNING (2025)</div>
             <div style="font-size:11.5px; color:var(--ink); margin-top:4px; line-height:1.45;">
-              <strong>Baqer &amp; Rashidi-Khazaee (2025, <em>IEEE Access</em>):</strong> Bayesian-optimized XGBoost achieves R² = 0.625 on the UCI 10-min Appliances benchmark, outperforming RF and Extra Trees, but relies on all 9 indoor rooms without auditing interpolation leakage.<br/>
+              <strong>Baqer &amp; Rashidi-Khazaee (2025, <em>IEEE Access</em>):</strong> Bayesian-optimized XGBoost for residential building energy-use prediction, using tree-depth limits and L1/L2 leaf regularization to curb overfitting.<br/>
               <strong style="display:inline-block; margin-top:4px;">Minassian et al. (2025, <em>Energy &amp; Buildings</em>):</strong> Deep temporal models require dense multi-zone IoT telemetry and high edge compute.
             </div>
           </div>
@@ -1680,13 +1814,9 @@ function renderView0() {{
             <span>2017 GBM (10,900t)</span>
             <strong>RMSE 66.65W · R² 0.57</strong>
           </div>
-          <div style="display:flex; justify-content:space-between; padding:7px 9px; border-radius:6px; background:var(--surface-muted);">
-            <span>2025 Bayes-XGB (9 rm)</span>
-            <strong>9 Rooms · R² 0.625</strong>
-          </div>
           <div style="display:flex; justify-content:space-between; padding:7px 9px; border-radius:6px; background:var(--accent-soft); border:1px solid #0d9488; color:#0f766e;">
             <span>Ours P12 / k=3 WSN</span>
-            <strong>63.62W · -66.7% Nodes</strong>
+            <strong>{p12_rmse:.2f}W · -66.7% Nodes</strong>
           </div>
         </div>
       </div>
@@ -1743,7 +1873,7 @@ function renderView5() {{
         </div>
         <div class="kpi-box">
           <div class="kpi-label">R² Retained (k=3)</div>
-          <div class="kpi-val">96.29%</div>
+          <div class="kpi-val">{top3_info["env_r2_retained_pct"]:.2f}%</div>
         </div>
       </div>
     </div>
@@ -1773,14 +1903,14 @@ function renderView5() {{
             <tr style="border-bottom:1px solid var(--border);">
               <td style="padding:9px 6px; font-family:var(--sans); font-weight:600;">Peak Accuracy (RMSE &amp; R²)</td>
               <td style="padding:9px 6px; color:var(--ink-secondary);">2017 GBM: 66.65 Wh (R² 0.570)</td>
-              <td style="padding:9px 6px; font-weight:600;">P12 XGB: 63.62 Wh (CV5: 65.46 ± 2.75 Wh, R² 0.592)</td>
-              <td style="padding:9px 6px; text-align:right; color:#0f766e; font-weight:700;">-3.03 Wh · 6× Fewer Trees</td>
+              <td style="padding:9px 6px; font-weight:600;">P12 XGB: {p12_rmse:.2f} Wh (CV5: {kcv["P12"]["rmse_mean"]:.2f} ± {kcv["P12"]["rmse_sd"]:.2f} Wh, R² {kcv["P12"]["r2_mean"]:.3f})</td>
+              <td style="padding:9px 6px; text-align:right; color:#0f766e; font-weight:700;">{rmse_vs_paper:+.2f} Wh · 6× Fewer Trees</td>
             </tr>
             <tr style="border-bottom:1px solid var(--border);">
               <td style="padding:9px 6px; font-family:var(--sans); font-weight:600;">Base-Load Error (MAE)</td>
               <td style="padding:9px 6px; color:var(--ink-secondary);">2017 GBM: 35.22 Wh · RF: 31.85 Wh</td>
-              <td style="padding:9px 6px; font-weight:600;">P16 Log1p-XGB: 28.71 Wh (CV5: 29.67 ± 1.28 Wh)</td>
-              <td style="padding:9px 6px; text-align:right; color:#0f766e; font-weight:700;">-6.51 Wh MAE (-18.5% Error)</td>
+              <td style="padding:9px 6px; font-weight:600;">P16 Log1p-XGB: {p16_mae:.2f} Wh (CV5: {kcv["P16"]["mae_mean"]:.2f} ± {kcv["P16"]["mae_sd"]:.2f} Wh)</td>
+              <td style="padding:9px 6px; text-align:right; color:#0f766e; font-weight:700;">{mae_vs_paper:+.2f} Wh MAE ({mae_vs_paper_pct:+.1f}% Error)</td>
             </tr>
             <tr style="border-bottom:1px solid var(--border);">
               <td style="padding:9px 6px; font-family:var(--sans); font-weight:600;">Interpretable Linear Model</td>
@@ -1790,15 +1920,15 @@ function renderView5() {{
             </tr>
             <tr style="border-bottom:1px solid var(--border);">
               <td style="padding:9px 6px; font-family:var(--sans); font-weight:600;">Temporal Leakage Audit</td>
-              <td style="padding:9px 6px; color:var(--ink-secondary);">Baqer (2025) &amp; Cui (2024): Random Split</td>
-              <td style="padding:9px 6px; font-weight:600;">Chrono Split Proof: Lookup R² 0.909 → -33.12</td>
+              <td style="padding:9px 6px; color:var(--ink-secondary);">Candanedo (2017): Random 75/25 Split</td>
+              <td style="padding:9px 6px; font-weight:600;">Chrono Split Proof: Lookup R² {lookup_r2_rand:.3f} → {lookup_r2_chrono:.2f}</td>
               <td style="padding:9px 6px; text-align:right; color:#0f766e; font-weight:700;">Exposes 93.6% ±10m Leakage</td>
             </tr>
             <tr>
               <td style="padding:9px 6px; font-family:var(--sans); font-weight:600;">SHAP Spatial WSN Pruning</td>
               <td style="padding:9px 6px; color:var(--ink-secondary);">Szeląg (2026) &amp; Guo (2026): Full Array</td>
-              <td style="padding:9px 6px; font-weight:600;">TreeSHAP ∩ LinearSHAP Top-3 (T3, T2, T8)</td>
-              <td style="padding:9px 6px; text-align:right; color:#0f766e; font-weight:700;">-66.7% Nodes · 96.3% R² Kept</td>
+              <td style="padding:9px 6px; font-weight:600;">{shap_agree_txt}</td>
+              <td style="padding:9px 6px; text-align:right; color:#0f766e; font-weight:700;">-66.7% Nodes · {top3_info["env_r2_retained_pct"]:.1f}% R² Kept</td>
             </tr>
           </tbody>
         </table>
@@ -1816,32 +1946,7 @@ function renderView5() {{
         </div>
 
         <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:12px; margin-top:6px;">
-          <div style="padding:16px; border-radius:8px; border:1.5px solid #0d9488; background:var(--accent-soft);">
-            <div class="mono" style="font-size:11px; color:#0f766e; font-weight:700;">NODE #1 · 18.19% TreeSHAP</div>
-            <div style="font-size:15px; font-weight:600; margin-top:4px;">T3 / RH_3 · Laundry Room</div>
-            <div class="mono" style="font-size:11px; color:var(--ink-secondary); margin-top:2px;">Level 01 (Ground) · LinearSHAP 25.23%</div>
-            <div style="font-size:11.5px; color:var(--ink-secondary); margin-top:8px;">
-              Captures high-draw washer, tumble dryer, upright freezer, small fridge, and 160-bottle wine cellar thermal/humidity plumes.
-            </div>
-          </div>
-
-          <div style="padding:16px; border-radius:8px; border:1.5px solid #0d9488; background:var(--accent-soft);">
-            <div class="mono" style="font-size:11px; color:#0f766e; font-weight:700;">NODE #2 · 15.85% TreeSHAP</div>
-            <div style="font-size:15px; font-weight:600; margin-top:4px;">T2 / RH_2 · Living Room</div>
-            <div class="mono" style="font-size:11px; color:var(--ink-secondary); margin-top:2px;">Level 01 (Ground) · LinearSHAP 20.10%</div>
-            <div style="font-size:11.5px; color:var(--ink-secondary); margin-top:8px;">
-              Primary ground-floor family occupancy hub (138 cm TV, entertainment electronics) and central open-plan convective zone.
-            </div>
-          </div>
-
-          <div style="padding:16px; border-radius:8px; border:1.5px solid #0d9488; background:var(--accent-soft);">
-            <div class="mono" style="font-size:11px; color:#0f766e; font-weight:700;">NODE #3 · 13.20% TreeSHAP</div>
-            <div style="font-size:15px; font-weight:600; margin-top:4px;">T8 / RH_8 · Teenager Room 2</div>
-            <div class="mono" style="font-size:11px; color:var(--ink-secondary); margin-top:2px;">Level 02 (Upper) · LinearSHAP 16.05%</div>
-            <div style="font-size:11.5px; color:var(--ink-secondary); margin-top:8px;">
-              Captures upper-floor evening PC/monitor occupancy and acts as a sufficient thermal proxy for collinear upstairs bedrooms T7 &amp; T9 (r &gt; 0.88).
-            </div>
-          </div>
+{deploy_cards_html}
         </div>
       </div>
     `;
@@ -1861,7 +1966,7 @@ function renderView5() {{
             <div class="mono" style="font-size:10.5px; color:var(--ink-muted); font-weight:700; text-transform:uppercase;">Practical Limitations</div>
             <div style="display:flex; flex-direction:column; gap:8px; margin-top:8px; font-size:12px; color:var(--ink-secondary); line-height:1.48;">
               <div><strong>1. Single-Building Passive House Scope:</strong> Telemetry originates from one HRV-coupled Belgian Passive House (280 m²); uninsulated or multi-Zone HVAC homes may exhibit lower inter-room thermal coupling.</div>
-              <div><strong>2. Unscheduled Future Forecasting Ceiling:</strong> Under strict chronological splitting into unseen May weather without occupancy calendars or smart-plug states, ambient-only models reach Log1p R² = 0.2602 (LassoCV Wh MAE = 38.58 Wh; LightGBM Log1p R² = 0.1487).</div>
+              <div><strong>2. Unscheduled Future Forecasting Ceiling:</strong> Under strict chronological splitting into unseen May weather without occupancy calendars or smart-plug states, the best models explain only ~16% of Wh variance (LassoCV on Log1p, no lights: Wh R² = {float(chrono_lasso_wh["Test_R2"]):.4f}, MAE = {float(chrono_lasso_wh["Test_MAE"]):.2f} Wh, Log1p-scale R² = {float(chrono_lasso_log["Test_R2"]):.4f}; LightGBM on Log1p: Wh R² = {float(chrono_lgbm["Test_R2"]):.4f}).</div>
               <div><strong>3. Seasonal Coverage (4.5 Months):</strong> Spans winter–spring (Jan–May 2016), excluding peak summer air-conditioning loads.</div>
             </div>
           </div>
@@ -1869,7 +1974,7 @@ function renderView5() {{
           <div style="padding:15px; border-radius:8px; border:1.5px solid #0d9488; background:var(--accent-soft);">
             <div class="mono" style="font-size:10.5px; color:#0f766e; font-weight:700; text-transform:uppercase;">Directions for Future Work</div>
             <div style="display:flex; flex-direction:column; gap:8px; margin-top:8px; font-size:12px; color:var(--ink-secondary); line-height:1.48;">
-              <div><strong>1. Cross-Archetype Validation:</strong> Replicate the TreeSHAP ∩ LinearSHAP Pareto pruning curve across multi-family apartments and cooling-dominated climates (extending Cui et al., 2024 &amp; Guo et al., 2026).</div>
+              <div><strong>1. Cross-Archetype Validation:</strong> Replicate the TreeSHAP Pareto pruning curve (cross-checked against LinearSHAP) across multi-family apartments and cooling-dominated climates (extending Cui et al., 2024 &amp; Guo et al., 2026).</div>
               <div><strong>2. Non-Invasive Occupancy Signals:</strong> Fuse CO₂, Wi-Fi device counts, or smart-meter disaggregated lags with causal temporal transformers (Minassian et al., 2025) to lift strict chronological R².</div>
               <div><strong>3. Edge Microcontroller Deployment:</strong> Deploy the 3-node ZigBee kit (<code>T3, T2, T8</code>) + quantized <code>Log1p-XGBoost</code> on local home gateways for real-time demand response.</div>
             </div>
@@ -1892,13 +1997,13 @@ function renderView5() {{
         </div>
         <div style="display:flex; flex-direction:column; gap:7px; font-size:11.5px; color:var(--ink);">
           <div style="padding:8px 10px; border-radius:6px; background:var(--surface-muted); border:1px solid var(--border);">
-            <strong>1. Peak Winner (P12 Raw-XGB):</strong> Holdout RMSE <strong>63.62 Wh</strong> (R² = 0.5927) · 5-Fold CV <strong>65.46 ± 2.75 Wh</strong> (R² = 0.5920).
+            <strong>1. Peak Winner (P12 Raw-XGB):</strong> Holdout RMSE <strong>{p12_rmse:.2f} Wh</strong> (R² = {p12_r2:.4f}) · 5-Fold CV <strong>{kcv["P12"]["rmse_mean"]:.2f} ± {kcv["P12"]["rmse_sd"]:.2f} Wh</strong> (R² = {kcv["P12"]["r2_mean"]:.4f}).
           </div>
           <div style="padding:8px 10px; border-radius:6px; background:var(--surface-muted); border:1px solid var(--border);">
-            <strong>2. Base-Load Winner (P16 Log1p-XGB):</strong> Holdout MAE <strong>28.71 Wh</strong> (-18.5%) · 5-Fold CV MAE <strong>29.67 ± 1.28 Wh</strong>.
+            <strong>2. Base-Load Winner (P16 Log1p-XGB):</strong> Holdout MAE <strong>{p16_mae:.2f} Wh</strong> ({mae_vs_paper_pct:+.1f}% vs. 2017 GBM) · 5-Fold CV MAE <strong>{kcv["P16"]["mae_mean"]:.2f} ± {kcv["P16"]["mae_sd"]:.2f} Wh</strong>.
           </div>
           <div style="padding:8px 10px; border-radius:6px; background:var(--surface-muted); border:1px solid var(--border);">
-            <strong>3. Hardware Pareto Winner (k = 3):</strong> Prunes 6 of 9 ZigBee rooms (<strong>66.7% saved</strong>) while retaining <strong>96.29% R²</strong>.
+            <strong>3. Hardware Pareto Winner (k = 3):</strong> Prunes 6 of 9 ZigBee rooms (<strong>66.7% saved</strong>) while retaining <strong>{top3_info["env_r2_retained_pct"]:.2f}% R²</strong>.
           </div>
         </div>
       </div>
@@ -2036,7 +2141,7 @@ function renderView1() {{
     board.innerHTML = `
       <div class="chart-card">
         <div class="chart-title">Target Distribution Stabilization: Raw Appliances (Wh) vs. Log1p Transform</div>
-        <div class="chart-sub">Resolving severe right-skewness (20–1,080 Wh) before fitting linear and regularized regression models.</div>
+        <div class="chart-sub">Resolving severe right-skewness ({tgt_min:,.0f}–{tgt_max:,.0f} Wh) before fitting linear and regularized regression models.</div>
         <div style="display:grid; grid-template-columns:1fr 1fr; gap:18px; margin-top:8px;">
           <div style="padding:18px; border-radius:8px; border:1px solid var(--border); background:var(--surface-muted);">
             <div class="mono" style="font-size:11px; color:var(--ink-muted); text-transform:uppercase;">1 · Raw Target (Appliances Wh)</div>
@@ -2155,15 +2260,15 @@ function renderView2() {{
       <div class="layer-list">
         <button class="layer-btn ${{p2Metric === 'adj_r2' ? 'active' : ''}}" onclick="setP2Metric('adj_r2')">
           <span class="layer-name">Test Adjusted R² (Wh)</span>
-          <span class="layer-sub">Peak 0.5873</span>
+          <span class="layer-sub">Peak {peak_adj_r2:.4f}</span>
         </button>
         <button class="layer-btn ${{p2Metric === 'rmse' ? 'active' : ''}}" onclick="setP2Metric('rmse')">
           <span class="layer-name">Test RMSE (Wh)</span>
-          <span class="layer-sub">Min 63.62W</span>
+          <span class="layer-sub">Min {p12_rmse:.2f}W</span>
         </button>
         <button class="layer-btn ${{p2Metric === 'mae' ? 'active' : ''}}" onclick="setP2Metric('mae')">
           <span class="layer-name">Test MAE (Wh)</span>
-          <span class="layer-sub">Min 28.71W</span>
+          <span class="layer-sub">Min {p16_mae:.2f}W</span>
         </button>
         <button class="layer-btn ${{p2Metric === 'gap' ? 'active' : ''}}" onclick="setP2Metric('gap')">
           <span class="layer-name">Overfitting Gap (ΔR²)</span>
@@ -2184,11 +2289,11 @@ function renderView2() {{
       <div class="layer-list">
         <button class="layer-btn ${{p2Rule === 'rule1' ? 'active' : ''}}" onclick="setP2Rule('rule1', 'P12')">
           <span class="layer-name">1 · Peak Accuracy [P12]</span>
-          <span class="layer-sub">63.62 Wh</span>
+          <span class="layer-sub">{p12_rmse:.2f} Wh</span>
         </button>
         <button class="layer-btn ${{p2Rule === 'rule2' ? 'active' : ''}}" onclick="setP2Rule('rule2', 'P16')">
           <span class="layer-name">2 · Base-Load MAE [P16]</span>
-          <span class="layer-sub">28.71 Wh</span>
+          <span class="layer-sub">{p16_mae:.2f} Wh</span>
         </button>
         <button class="layer-btn ${{p2Rule === 'rule3' ? 'active' : ''}}" onclick="setP2Rule('rule3', 'P14')">
           <span class="layer-name">3 · Linear Rescue [P10/P14]</span>
@@ -2324,7 +2429,7 @@ function renderView2() {{
         </table>
         <div style="display:flex; justify-content:space-between; margin-top:12px; padding-top:10px; border-top:1px solid var(--border); font-size:11.5px; color:var(--ink-secondary);" class="mono">
           <span>2017 Paper Baselines: GBM RMSE 66.65W (R² 0.57, Gap 0.40) · RF 68.48W (R² 0.54) · LM 93.18W (R² 0.16, MAE 51.97W)</span>
-          <span>Our Champions: P12 RMSE 63.62W · P16 MAE 28.71W</span>
+          <span>Our Champions: P12 RMSE {p12_rmse:.2f}W · P16 MAE {p16_mae:.2f}W</span>
         </div>
       </div>
     `;
@@ -2409,6 +2514,10 @@ function renderView3() {{
   const left = document.getElementById('left-dynamic-controls');
   const board = document.getElementById('stage-board');
   const right = document.getElementById('right-dynamic-panel');
+  const leak = DATA.phase3.rq2_leakage;
+  const abl = DATA.phase3.rq3_ablation;
+  const noLightsDelta = abl[1].xgb_r2 - abl[0].xgb_r2;
+  const fmtSigned = (v, d) => (v >= 0 ? '+' : '') + v.toFixed(d);
 
   left.innerHTML = `
     <div class="section" style="padding-top:16px; border-top:1px solid var(--border);">
@@ -2423,7 +2532,7 @@ function renderView3() {{
         </button>
         <button class="layer-btn ${{p3Layer === 'rq2' ? 'active' : ''}}" onclick="setP3Layer('rq2')">
           <span class="layer-name">RQ2 · Temporal Leakage Audit</span>
-          <span class="layer-sub">93.6% Adj</span>
+          <span class="layer-sub">${{leak.neighbor_pct.toFixed(1)}}% Adj</span>
         </button>
         <button class="layer-btn ${{p3Layer === 'rq3' ? 'active' : ''}}" onclick="setP3Layer('rq3')">
           <span class="layer-name">RQ3 · Table 6 Subset Ablation</span>
@@ -2439,36 +2548,41 @@ function renderView3() {{
       <div class="kpi-grid">
         <div class="kpi-box">
           <div class="kpi-label">Press Lag-1 r</div>
-          <div class="kpi-val teal">0.99996</div>
+          <div class="kpi-val teal">${{leak.autocorr[0].lag1.toFixed(5)}}</div>
         </div>
         <div class="kpi-box">
           <div class="kpi-label">±10m Neighbors</div>
-          <div class="kpi-val">93.57%</div>
+          <div class="kpi-val">${{leak.neighbor_pct.toFixed(2)}}%</div>
         </div>
         <div class="kpi-box">
           <div class="kpi-label">Date Lookup R²</div>
-          <div class="kpi-val">0.9089</div>
+          <div class="kpi-val">${{leak.date_lookup_r2_random.toFixed(4)}}</div>
         </div>
         <div class="kpi-box">
           <div class="kpi-label">No-Lights ΔR²</div>
-          <div class="kpi-val teal">-0.0010</div>
+          <div class="kpi-val teal">${{fmtSigned(noLightsDelta, 4)}}</div>
         </div>
       </div>
     </div>
   `;
 
   if (p3Layer === 'rq1') {{
-    const rows = DATA.phase3.rq1_models.map((m, i) => `
-      <div class="bar-row ${{i === selectedRqIdx ? 'selected' : ''}}" style="grid-template-columns: 220px 1fr 120px;" onclick="selectP3Idx(${{i}})">
+    const rq1 = DATA.phase3.rq1_models;
+    const rq1Meta = DATA.phase3.rq1_meta;
+    const whMax = Math.max(...rq1.map((x) => x.wh_r2)) * 1.15;
+    const zeroedCodes = rq1.filter((x) => x.rv1 === 0 && x.rv2 === 0).map((x) => x.code);
+    const rows = rq1.map((m, i) => `
+      <div class="bar-row ${{i === selectedRqIdx ? 'selected' : ''}}" style="grid-template-columns: 220px 1fr 150px;" onclick="selectP3Idx(${{i}})">
         <div>
           <div style="font-weight:600; font-size:12px;">${{m.name}}</div>
-          <div class="mono" style="font-size:10.5px; color:var(--ink-muted);">${{m.active}}/${{m.total}} active · rv1=${{m.rv1}}</div>
+          <div class="mono" style="font-size:10.5px; color:var(--ink-muted);">${{m.active}}/${{m.total}} non-zero coefs · |rv1|=${{m.rv1}}</div>
         </div>
         <div class="attr-track" style="height:8px;">
-          <div class="attr-fill" style="width:${{(m.log_r2 / 0.40) * 100}}%; background:${{m.rv1 === 0 ? '#0d9488' : '#111110'}};"></div>
+          <div class="attr-fill" style="width:${{(Math.max(0, m.wh_r2) / whMax) * 100}}%; background:${{m.rv1 === 0 ? '#0d9488' : '#111110'}};"></div>
         </div>
         <div class="mono" style="text-align:right; font-size:11.5px;">
-          <strong>R² ${{m.log_r2.toFixed(3)}}</strong> · ${{m.mae.toFixed(1)}}W
+          <strong>Wh R² ${{m.wh_r2.toFixed(3)}}</strong> · ${{m.mae.toFixed(1)}}W
+          ${{m.log_r2 === null ? '' : `<div style="font-size:10.5px; color:var(--ink-muted);">Log1p R² ${{m.log_r2.toFixed(3)}}</div>`}}
         </div>
       </div>
     `).join('');
@@ -2478,14 +2592,15 @@ function renderView3() {{
         <div style="display:flex; justify-content:space-between; align-items:flex-start;">
           <div>
             <div class="chart-title">RQ1 · Fixing the 2017 Linear Model Failure &amp; Boruta-Free Noise Elimination</div>
-            <div class="chart-sub">Combining cyclical Fourier time harmonics, thermal/humidity gradients, Log1p target stabilization, and L1 LassoCV regularization.</div>
+            <div class="chart-sub">Combining cyclical Fourier time harmonics, thermal/humidity gradients, Log1p target stabilization, and L1 LassoCV regularization. Bars show Wh-scale Test R² for every model; Log1p-scale R² is listed separately for Log1p-fitted models.</div>
           </div>
-          <span class="state-badge keep">BORUTA REPLACED IN 0.8s</span>
+          <span class="state-badge keep">rv1/rv2 ZEROED: ${{zeroedCodes.join(', ') || 'none'}}</span>
         </div>
         <div style="display:flex; flex-direction:column; gap:6px; margin-top:8px;">${{rows}}</div>
       </div>
     `;
-    const m = DATA.phase3.rq1_models[selectedRqIdx] || DATA.phase3.rq1_models[4];
+    const m = rq1[selectedRqIdx] || rq1[4];
+    const maeCut = (rq1Meta.p14_mae - rq1Meta.paper_ols_mae) / rq1Meta.paper_ols_mae * 100;
     right.innerHTML = `
       <div class="section">
         <div class="section-head"><span class="section-title">RQ1 Model Specification</span><span class="section-meta">${{m.code}}</span></div>
@@ -2493,18 +2608,18 @@ function renderView3() {{
           <div class="zone-header">
             <div>
               <div class="zone-title">${{m.name}}</div>
-              <div class="zone-sub">Active Features: ${{m.active}} / ${{m.total}}</div>
+              <div class="zone-sub">Non-zero coefficients: ${{m.active}} / ${{m.total}} · Residual Q-Q R² ${{m.qq_r2.toFixed(4)}}</div>
             </div>
-            <span class="state-badge ${{m.rv1 === 0 ? 'keep' : 'prune'}}">${{m.rv1 === 0 ? 'rv1=rv2=0.0' : 'NOISE KEPT'}}</span>
+            <span class="state-badge ${{m.rv1 === 0 && m.rv2 === 0 ? 'keep' : 'prune'}}">${{m.rv1 === 0 && m.rv2 === 0 ? 'rv1=rv2=0.0' : 'NOISE KEPT'}}</span>
           </div>
           <div class="kpi-grid">
-            <div class="kpi-box"><div class="kpi-label">Target Scale R²</div><div class="kpi-val teal">${{m.log_r2.toFixed(4)}}</div></div>
+            <div class="kpi-box"><div class="kpi-label">Wh-Scale Test R²</div><div class="kpi-val teal">${{m.wh_r2.toFixed(4)}}</div></div>
+            <div class="kpi-box"><div class="kpi-label">Log1p-Scale Test R²</div><div class="kpi-val">${{m.log_r2 === null ? '—' : m.log_r2.toFixed(4)}}</div></div>
             <div class="kpi-box"><div class="kpi-label">Test MAE (Wh)</div><div class="kpi-val">${{m.mae.toFixed(2)}} W</div></div>
             <div class="kpi-box"><div class="kpi-label">Test RMSE (Wh)</div><div class="kpi-val">${{m.rmse.toFixed(2)}} W</div></div>
-            <div class="kpi-box"><div class="kpi-label">Residual Q-Q R²</div><div class="kpi-val">${{m.qq_r2.toFixed(4)}}</div></div>
           </div>
           <div style="font-size:12px; color:var(--ink-secondary); line-height:1.5;">
-            Candanedo et al. (2017) relied on the slow Boruta RF wrapper to drop synthetic noise variables <code>rv1, rv2</code> and reported OLS Test R² = 0.16 (MAE = 51.97 Wh). LassoCV drives <code>rv1 = rv2 = 0.000000</code> analytically in &lt;0.85s while cutting MAE by -18.4% (42.41 Wh).
+            Candanedo et al. (2017) used the Boruta RF wrapper to drop the synthetic noise variables <code>rv1, rv2</code> and reported OLS Test R² = ${{rq1Meta.paper_ols_r2.toFixed(2)}} (MAE = ${{rq1Meta.paper_ols_mae.toFixed(2)}} Wh). With the α grid used in the pipeline tournament, LassoCV sets <code>rv1 = rv2 = 0</code> in ${{zeroedCodes.join(' and ')}}; with a wider α grid (Exp1) it keeps a tiny <code>rv1 = ${{rq1Meta.exp1_lasso_rv1}}</code>. The MAE drop to ${{rq1Meta.p14_mae.toFixed(2)}} Wh (${{maeCut.toFixed(1)}}%) comes from the Log1p target, not the L1 penalty: plain OLS on Log1p (P13) reaches ${{rq1Meta.p13_mae.toFixed(2)}} Wh.
           </div>
         </div>
       </div>
@@ -2534,16 +2649,19 @@ function renderView3() {{
             <div class="chart-title">RQ2 · The Interpolation Leakage Mechanism: Random 75/25 vs. Strict Chronological Split</div>
             <div class="chart-sub">Why deep unregularized trees memorize linearly interpolated hourly airport weather (Press_mm_hg + NSM) under random splitting.</div>
           </div>
-          <span class="state-badge keep">93.57% ±10m NEIGHBORS</span>
+          <span class="state-badge keep">${{leak.neighbor_pct.toFixed(2)}}% ±10m NEIGHBORS</span>
         </div>
         <div style="display:flex; flex-direction:column; gap:8px; margin-top:8px;">${{rows}}</div>
         <div style="padding:12px; border-radius:7px; background:var(--surface-muted); border:1px solid var(--border); font-size:12px; color:var(--ink-secondary);">
-          <strong>Timestamp Lookup Proof:</strong> Predicting the exact chronological index from <code>(Press_mm_hg, T_out, RH_out, Tdewpoint, NSM)</code> achieves <strong>R² = 0.9089</strong> under the paper's 75/25 random split vs. <strong>R² = -33.12</strong> under a strict chronological split.
+          <strong>Timestamp Lookup Proof:</strong> Predicting the exact chronological index from <code>(Press_mm_hg, T_out, RH_out, Tdewpoint, NSM)</code> achieves <strong>R² = ${{leak.date_lookup_r2_random.toFixed(4)}}</strong> under the paper's 75/25 random split vs. <strong>R² = ${{leak.date_lookup_r2_chrono.toFixed(2)}}</strong> under a strict chronological split.
+        </div>
+        <div style="font-size:11.5px; color:var(--ink-muted);">
+          Each row is the same model and feature set evaluated on both splits; all R² and RMSE values are on the Wh scale. For reference, Candanedo et al. (2017) reported Train R² ${{leak.paper_gbm_train_r2.toFixed(2)}} / Test R² ${{leak.paper_gbm_test_r2.toFixed(2)}} for their ${{leak.paper_gbm_trees.toLocaleString('en-US')}}-tree GBM on a random split. Chronological tree R² values near zero vary in sign across library versions and should be read as ≈ 0.
         </div>
       </div>
     `;
     const m = DATA.phase3.rq2_leakage.split_comparison[selectedRqIdx] || DATA.phase3.rq2_leakage.split_comparison[0];
-    const acHtml = DATA.phase3.rq2_leakage.autocorr.map((a) => `
+    const acHtml = leak.autocorr.map((a) => `
       <div style="display:flex; justify-content:space-between; padding:5px 0; border-bottom:1px solid var(--border); font-size:11.5px;">
         <span>${{a.feature}}</span>
         <strong class="mono">${{a.lag1.toFixed(5)}}</strong>
@@ -2555,6 +2673,8 @@ function renderView3() {{
         <div class="spec-card">
           <div class="zone-title" style="font-size:15px;">${{m.model}}</div>
           <div class="kpi-grid">
+            <div class="kpi-box"><div class="kpi-label">Random Train R²</div><div class="kpi-val">${{m.rand_train_r2.toFixed(4)}}</div></div>
+            <div class="kpi-box"><div class="kpi-label">Random Overfit Gap</div><div class="kpi-val">${{(m.rand_train_r2 - m.rand_test_r2).toFixed(4)}}</div></div>
             <div class="kpi-box"><div class="kpi-label">Random Test R²</div><div class="kpi-val teal">${{m.rand_test_r2.toFixed(4)}}</div></div>
             <div class="kpi-box"><div class="kpi-label">Random RMSE</div><div class="kpi-val">${{m.rand_rmse.toFixed(2)}} W</div></div>
             <div class="kpi-box"><div class="kpi-label">Chrono Test R²</div><div class="kpi-val">${{m.chrono_test_r2.toFixed(4)}}</div></div>
@@ -2609,7 +2729,7 @@ function renderView3() {{
             <div class="kpi-box"><div class="kpi-label">2017 GBM RMSE</div><div class="kpi-val">${{s.paper_gbm_rmse.toFixed(2)}} W</div></div>
           </div>
           <div style="font-size:12px; color:var(--ink-secondary); line-height:1.5;">
-            <strong>Physical Takeaway:</strong> Removing the invasive <code>lights</code> electrical sub-meter changes Test R² by only -0.0010 (0.5927 → 0.5917). Moreover, Indoor ZigBee WSN + Time Only (S3: R² 0.5600) significantly outperforms Airport Weather + Time Only (S4: R² 0.5396 / Paper 0.44).
+            <strong>Physical Takeaway:</strong> Removing the invasive <code>lights</code> electrical sub-meter changes XGBoost Test R² by only ${{fmtSigned(noLightsDelta, 4)}} (${{abl[0].xgb_r2.toFixed(4)}} → ${{abl[1].xgb_r2.toFixed(4)}}, random split). Indoor ZigBee WSN + Time Only (S3: R² ${{abl[2].xgb_r2.toFixed(4)}}) beats Airport Weather + Time Only (S4: R² ${{abl[3].xgb_r2.toFixed(4)}}; 2017 GBM ${{abl[3].paper_gbm_r2.toFixed(2)}}). LassoCV (Log1p fit) for this subset: Wh R² ${{s.lasso_wh_r2.toFixed(4)}}, Log1p R² ${{s.lasso_log_r2.toFixed(4)}}, MAE ${{s.lasso_mae.toFixed(2)}} Wh. Chronological XGBoost R² here is ${{s.xgb_chrono_r2.toFixed(4)}} (≈ 0, within run-to-run noise).
           </div>
         </div>
       </div>
@@ -2673,22 +2793,22 @@ function renderView4() {{
         </div>
         <div class="kpi-box">
           <div class="kpi-label">R² Retained</div>
-          <div class="kpi-val" id="kpi-r2ret">96.3%</div>
+          <div class="kpi-val" id="kpi-r2ret">{top3_info["env_r2_retained_pct"]:.1f}%</div>
         </div>
         <div class="kpi-box">
           <div class="kpi-label">Test R²</div>
-          <div class="kpi-val" id="kpi-r2">0.5510</div>
+          <div class="kpi-val" id="kpi-r2">{top3_info["env_test_r2"]:.4f}</div>
         </div>
         <div class="kpi-box">
           <div class="kpi-label">Test RMSE</div>
-          <div class="kpi-val" id="kpi-rmse">66.8 Wh</div>
+          <div class="kpi-val" id="kpi-rmse">{top3_info["env_test_rmse"]:.1f} Wh</div>
         </div>
       </div>
 
       <div class="curve-card">
         <div class="curve-head">
           <span>ACCURACY RETENTION</span>
-          <span class="mono" id="spark-readout">k=3 · 96.3%</span>
+          <span class="mono" id="spark-readout">k=3 · {top3_info["env_r2_retained_pct"]:.1f}%</span>
         </div>
         <svg id="paretoSvg" viewBox="0 0 240 64" width="100%" height="64" style="display:block; overflow:visible;"></svg>
       </div>
@@ -3050,7 +3170,7 @@ function renderRoomList() {{
       <span class="mono" style="color:var(--ink-muted); font-size:11.5px;">#${{r.rank}}</span>
       <div style="overflow:hidden;">
         <div style="font-weight:500; color:var(--ink); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${{r.name}}</div>
-        <div class="mono" style="font-size:10.5px; color:var(--ink-muted);">${{r.code}} · L0${{r.floor}}</div>
+        <div class="mono" style="font-size:10.5px; color:var(--ink-muted);">${{r.code}} · ${{r.exterior ? 'EXT' : 'L0' + r.floor}}</div>
       </div>
       <div>
         <div class="mini-bar"><div class="mini-fill" style="width:${{barW}}%; background:${{isKept ? '#0d9488' : '#b8b8b0'}};"></div></div>
@@ -3111,7 +3231,7 @@ function selectRoom(id) {{
     <div class="zone-header">
       <div>
         <div class="zone-title">${{r.name}}</div>
-        <div class="zone-sub">${{r.code}} · Level 0${{r.floor}} (${{r.floor === 1 ? 'Ground' : 'Upper'}})</div>
+        <div class="zone-sub">${{r.code}} · ${{r.exterior ? 'Exterior (north facade)' : `Level 0${{r.floor}} (${{r.floor === 1 ? 'Ground' : 'Upper'}})`}}</div>
       </div>
       <span class="state-badge ${{isKept ? 'keep' : 'prune'}}">${{isKept ? 'ACTIVE' : 'PRUNED'}}</span>
     </div>

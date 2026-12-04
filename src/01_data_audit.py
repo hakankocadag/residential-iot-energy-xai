@@ -29,7 +29,7 @@ def download_dataset(url: str, destination: Path) -> None:
     destination.parent.mkdir(parents=True, exist_ok=True)
     if destination.exists() and destination.stat().st_size > 0:
         size_mb = destination.stat().st_size / (1024 * 1024)
-        print(f"[INFO] Dataset already present at {destination} ({size_mb:.2f} MB).")
+        print(f"[INFO] Dataset already present at {destination} ({size_mb:.2f} MiB).")
         return
 
     print(f"[INFO] Downloading dataset from {url} ...")
@@ -37,7 +37,7 @@ def download_dataset(url: str, destination: Path) -> None:
     if not destination.exists() or destination.stat().st_size == 0:
         raise RuntimeError(f"Download failed or produced empty file at {destination}.")
     size_mb = destination.stat().st_size / (1024 * 1024)
-    print(f"[INFO] Download complete: {destination} ({size_mb:.2f} MB).")
+    print(f"[INFO] Download complete: {destination} ({size_mb:.2f} MiB).")
 
 
 def compute_series_stats(series: pd.Series) -> dict[str, float]:
@@ -56,6 +56,11 @@ def compute_series_stats(series: pd.Series) -> dict[str, float]:
         "skewness": float(series.skew()),
         "kurtosis": float(series.kurt()),
     }
+
+
+def lf_normalized_size(path: Path) -> int:
+    """Return the file size in bytes after normalizing CRLF line endings to LF."""
+    return len(path.read_bytes().replace(b"\r\n", b"\n"))
 
 
 def run_audit(df: pd.DataFrame) -> dict[str, Any]:
@@ -80,8 +85,11 @@ def run_audit(df: pd.DataFrame) -> dict[str, Any]:
     log_stats = compute_series_stats(np.log(df["Appliances"]))
 
     return {
-        "dataset_path": str(DATA_PATH),
-        "file_size_bytes": int(DATA_PATH.stat().st_size),
+        "dataset_path": DATA_PATH.relative_to(PROJECT_ROOT).as_posix(),
+        # Size of the file with LF line endings (as committed to Git), so the value
+        # does not depend on whether the checkout converted line endings to CRLF.
+        "file_size_bytes": lf_normalized_size(DATA_PATH),
+        "file_size_bytes_on_disk": int(DATA_PATH.stat().st_size),
         "shape": {"rows": int(rows), "columns": int(cols)},
         "columns": list(df.columns),
         "dtypes": dtypes_map,

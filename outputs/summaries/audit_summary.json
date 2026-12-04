@@ -1,6 +1,7 @@
 {
-  "dataset_path": "C:\\Users\\LENOVO\\OneDrive - erciyes.edu.tr\\Desktop\\DataScience\\data\\energydata_complete.csv",
-  "file_size_bytes": 11979363,
+  "dataset_path": "data/energydata_complete.csv",
+  "file_size_bytes": 11959627,
+  "file_size_bytes_on_disk": 11959627,
   "shape": {
     "rows": 19735,
     "columns": 29
@@ -37,7 +38,7 @@
     "rv2"
   ],
   "dtypes": {
-    "date": "datetime64[ns]",
+    "date": "datetime64[us]",
     "Appliances": "int64",
     "lights": "int64",
     "T1": "float64",
@@ -117,41 +118,41 @@
     "Appliances_raw_Wh": {
       "count": 19735,
       "mean": 97.6949581960983,
-      "std": 102.52489053740692,
+      "std": 102.52489053740624,
       "min": 10.0,
       "q25": 50.0,
       "median": 60.0,
       "q75": 100.0,
       "max": 1080.0,
       "iqr": 50.0,
-      "skewness": 3.3863672147430632,
-      "kurtosis": 13.667863286939868
+      "skewness": 3.386367214743062,
+      "kurtosis": 13.667863286939866
     },
     "Appliances_log1p": {
       "count": 19735,
       "mean": 4.31960869495795,
-      "std": 0.6487699070652398,
+      "std": 0.6487699070652724,
       "min": 2.3978952727983707,
       "q25": 3.9318256327243257,
       "median": 4.110873864173311,
       "q75": 4.61512051684126,
       "max": 6.985641817639208,
       "iqr": 0.683294884116934,
-      "skewness": 1.1902924943695337,
-      "kurtosis": 1.5881215217795543
+      "skewness": 1.190292494369537,
+      "kurtosis": 1.588121521779559
     },
     "Appliances_log": {
       "count": 19735,
       "mean": 4.3037073750233015,
-      "std": 0.656306808453588,
+      "std": 0.6563068084536019,
       "min": 2.302585092994046,
       "q25": 3.912023005428146,
       "median": 4.0943445622221,
       "q75": 4.605170185988092,
       "max": 6.984716320118266,
       "iqr": 0.6931471805599458,
-      "skewness": 1.165816888806544,
-      "kurtosis": 1.5511049062820326
+      "skewness": 1.1658168888065452,
+      "kurtosis": 1.551104906282036
     }
   }
 }

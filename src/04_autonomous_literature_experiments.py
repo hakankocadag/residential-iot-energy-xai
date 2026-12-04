@@ -41,7 +41,7 @@ import shap
 import xgboost as xgb
 from matplotlib.patches import Patch
 from scipy import stats
-from sklearn.ensemble import GradientBoostingRegressor, RandomForestRegressor
+from sklearn.ensemble import RandomForestRegressor
 from sklearn.linear_model import ElasticNetCV, Lasso, LassoCV, LinearRegression, RidgeCV
 from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
 from sklearn.model_selection import train_test_split
@@ -653,7 +653,8 @@ def run_experiment_1(
             "coef_rv1": rv1_coef,
             "coef_rv2": rv2_coef,
             "fit_time_ms": elapsed_ms,
-            "alpha": float(getattr(est, "alpha_", 0.0)),
+            # CV estimators store the selected penalty in alpha_; a plain Lasso (the 1-SE model) in alpha.
+            "alpha": float(getattr(est, "alpha_", getattr(est, "alpha", 0.0))),
             "l1_ratio": float(getattr(est, "l1_ratio_", np.nan)),
             "top_10_abs_coefs": [
                 {"feature": k, "coef": float(v)}
@@ -1641,8 +1642,12 @@ def plot_figure_04_linear_diagnostics(exp1_diag: dict[str, Any], out_path: Path)
         width=width,
         color=["#95A5A6", "#5DADE2", "#48C9B0", "#1ABC9C", "#2E86C1", "#1B4F72", "#117A65"],
         edgecolor="#2C3E50",
-        label="Test Adjusted $R^2$ (Target Scale)",
+        label="Test Adjusted $R^2$ (on each model's fitted scale)",
     )
+    # Raw-target bars are Wh-scale R^2; Log1p-target bars are Log1p-scale R^2 (hatched).
+    for b, k in zip(bars1, keys):
+        if models_d[k]["use_log"]:
+            b.set_hatch("//")
     bars2 = ax2.bar(
         x + width / 2,
         mae_wh_vals,
@@ -1671,7 +1676,11 @@ def plot_figure_04_linear_diagnostics(exp1_diag: dict[str, Any], out_path: Path)
 
     h1, l1 = ax.get_legend_handles_labels()
     h2, l2 = ax2.get_legend_handles_labels()
-    ax.legend(h1 + h2, l1 + l2, loc="upper left", frameon=True)
+    scale_key = [
+        Patch(facecolor="white", edgecolor="#2C3E50", label="Solid: Raw target, Wh-scale $R^2$"),
+        Patch(facecolor="white", edgecolor="#2C3E50", hatch="//", label="Hatched: Log1p target, Log1p-scale $R^2$"),
+    ]
+    ax.legend(h1 + h2 + scale_key, l1 + l2 + [p.get_label() for p in scale_key], loc="upper left", frameon=True, fontsize=8.0)
 
     # Panel B: Residual Density (Standardized Residuals) Raw OLS vs Log1p LassoCV
     ax = axes[0, 1]
@@ -1887,7 +1896,8 @@ def plot_figure_05_ablation_and_overfitting(
         pap_r2s.append(paper_map[s_key])
         xgb_v = results_df[(results_df["Experiment"] == "Exp3_Ablation") & (results_df["Split"] == "Random_75_25") & (results_df["Model"] == "XGBoost_Regularized") & (results_df["Feature_Set"] == s_key)]["Test_R2"].iloc[0]
         lgb_v = results_df[(results_df["Experiment"] == "Exp3_Ablation") & (results_df["Split"] == "Random_75_25") & (results_df["Model"] == "LightGBM_Regularized") & (results_df["Feature_Set"] == s_key)]["Test_R2"].iloc[0]
-        las_v = results_df[(results_df["Experiment"] == "Exp3_Ablation") & (results_df["Split"] == "Random_75_25") & (results_df["Model"] == "LassoCV_Log1p") & (results_df["Feature_Set"] == s_key)]["Test_R2"].iloc[0]
+        # Wh-scale R^2 of the Log1p LassoCV (back-transformed), so every bar in this panel is on the Wh scale
+        las_v = results_df[(results_df["Experiment"] == "Exp3_Ablation") & (results_df["Split"] == "Random_75_25") & (results_df["Model"] == "LassoCV_Log1p_Wh") & (results_df["Feature_Set"] == s_key)]["Test_R2"].iloc[0]
         xgb_r2s.append(float(xgb_v))
         lgb_r2s.append(float(lgb_v))
         las_r2s.append(float(las_v))
@@ -1897,7 +1907,7 @@ def plot_figure_05_ablation_and_overfitting(
     ax.bar(x_s - 1.5 * wb, pap_r2s, width=wb, color="#95A5A6", label="Paper GBM (Table 5–6)")
     ax.bar(x_s - 0.5 * wb, xgb_r2s, width=wb, color="#1F618D", label="Our XGBoost (Reg.)")
     ax.bar(x_s + 0.5 * wb, lgb_r2s, width=wb, color="#16A085", label="Our LightGBM (Reg.)")
-    ax.bar(x_s + 1.5 * wb, las_r2s, width=wb, color="#E67E22", label="Our LassoCV (Log1p)")
+    ax.bar(x_s + 1.5 * wb, las_r2s, width=wb, color="#E67E22", label="Our LassoCV (Log1p fit, Wh $R^2$)")
 
     for i in range(len(subset_order)):
         ax.text(x_s[i] - 1.5 * wb, pap_r2s[i] + 0.01, f"{pap_r2s[i]:.2f}", ha="center", va="bottom", fontsize=7.3, color="#566573", fontweight="bold")
@@ -1907,7 +1917,7 @@ def plot_figure_05_ablation_and_overfitting(
 
     ax.set_xticks(x_s)
     ax.set_xticklabels([s[1] for s in subset_order], fontsize=8.8)
-    ax.set_ylabel("Test $R^2$ (Random 75/25 Split)")
+    ax.set_ylabel("Test $R^2$, Wh scale (Random 75/25 Split)")
     ax.set_ylim(0, max(max(xgb_r2s), max(lgb_r2s)) * 1.22)
     ax.set_title("(C) Predictor Subset Ablation Study (Replicating & Extending Table 6)")
     ax.legend(loc="upper right", frameon=True, ncol=2)
