@@ -896,6 +896,9 @@ def generate_interactive_3d_digital_twin_html(
     p12_r2 = float(p12_row["Test_R2"])
     p16_mae = float(p16_row["Test_MAE"])
     peak_adj_r2 = max(p["adj_r2"] for p in pipelines_24)
+    pca9_adj_r2_drop = float(
+        tourn_data["composite_selection_winners"]["negative_interactions"]["pca9_penalty_on_xgboost"]["adj_r2_drop"]
+    )
     paper_gbm_rmse = float(paper_gbm_full["Test_RMSE"])
     paper_gbm_mae = float(paper_gbm_full["Test_MAE"])
     rmse_vs_paper = p12_rmse - paper_gbm_rmse
@@ -1516,7 +1519,7 @@ let p2Rule = 'rule1';
 let selectedPipelineCode = 'P12';
 
 // View 3 (Critique RQ1-3) state
-let p3Layer = 'rq2';
+let p3Layer = 'rq1';
 let selectedRqIdx = 0;
 
 // View 4 (3D House RQ4) state
@@ -1860,12 +1863,12 @@ function renderView5() {{
       </div>
       <div class="kpi-grid">
         <div class="kpi-box">
-          <div class="kpi-label">Holdout / CV5 RMSE</div>
-          <div class="kpi-val teal">63.6 / 65.5W</div>
+          <div class="kpi-label">Holdout / CV5 RMSE (Wh)</div>
+          <div class="kpi-val teal" style="font-size:15px;">{p12_rmse:.2f} / {kcv["P12"]["rmse_mean"]:.2f}</div>
         </div>
         <div class="kpi-box">
-          <div class="kpi-label">Holdout / CV5 MAE</div>
-          <div class="kpi-val teal">28.7 / 29.7W</div>
+          <div class="kpi-label">Holdout / CV5 MAE (Wh)</div>
+          <div class="kpi-val teal" style="font-size:15px;">{p16_mae:.2f} / {kcv["P16"]["mae_mean"]:.2f}</div>
         </div>
         <div class="kpi-box">
           <div class="kpi-label">Sensors Saved</div>
@@ -2301,7 +2304,7 @@ function renderView2() {{
         </button>
         <button class="layer-btn ${{p2Rule === 'rule4' ? 'active' : ''}}" onclick="setP2Rule('rule4', 'P20')">
           <span class="layer-name">4 · PCA_9 Control [P17–24]</span>
-          <span class="layer-sub">-0.230 R²</span>
+          <span class="layer-sub">-{pca9_adj_r2_drop:.3f} R²</span>
         </button>
       </div>
     </div>
@@ -3263,6 +3266,15 @@ function selectRoom(id) {{
 
 function onKChange(val) {{
   activeK = Number(val);
+  if (scenario === 'optimal3' || scenario === 'full9') {{
+    scenario = activeK === 9 ? 'full9' : 'optimal3';
+    const btnOpt = document.getElementById('btn-optimal3');
+    const btnFull = document.getElementById('btn-full9');
+    if (btnOpt) btnOpt.classList.toggle('active', activeK === 3);
+    if (btnFull) btnFull.classList.toggle('active', activeK === 9);
+    const tagEl = document.getElementById('layer-tag');
+    if (tagEl) tagEl.textContent = activeK === 9 ? 'BASELINE' : `RQ4 · k=${{activeK}}`;
+  }}
   updateKPIs();
   selectRoom(selectedRoomId);
 }}
