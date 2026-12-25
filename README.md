@@ -2,7 +2,7 @@
 
 **A Modular Machine Learning & Explainable AI Framework for Residential Appliance Energy Prediction and Optimal IoT Sensor Placement**
 
-> **Live Interactive Presentation & 3D Digital Twin (GitHub Pages):** [**Open Interactive Deck →**](https://hakankocadag.github.io/residential-iot-energy-xai/presentation/interactive_3d_house_digital_twin.html) ([source HTML](presentation/interactive_3d_house_digital_twin.html))
+> **Live Interactive Presentation (GitHub Pages):** [**Open Interactive Deck →**](https://hakankocadag.github.io/residential-iot-energy-xai/presentation/energy_presentation_7min_verified.html) ([source HTML](presentation/energy_presentation_7min_verified.html))
 
 ---
 
