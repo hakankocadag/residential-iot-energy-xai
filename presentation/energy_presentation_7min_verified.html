@@ -11,13 +11,17 @@ th small{display:block;font-size:13px;font-weight:400!important;color:#6B7280;ma
 .tag.hi{color:#C4581B;background:rgba(196,88,27,.14);font-weight:500}
 tr.hi td{background:rgba(196,88,27,.07)}
 .t24 table{font-size:14.5px}.t24 td,.t24 th{padding:5px 6px}.t24 th{font-size:13.5px}
-.mx{display:flex;align-items:flex-start;gap:20px;margin-top:8px}
-.mc{flex:1;border-top:1px solid #E8D5A8;padding-top:18px}
-.mc.tot{flex:.75;border-top:2px solid #D9692A}
-.mc .num{font-size:64px;font-weight:300;color:#D9692A;line-height:1;margin-bottom:10px;font-variant-numeric:tabular-nums}
-.mc h3{font-size:20px;color:#111111;margin-bottom:14px}
-.mc p{font-size:20px;line-height:1.7;color:#3F444C;margin:0}
-.op{padding-top:34px;font-size:34px;font-weight:300;color:#6B7280}
+.mx{display:flex;align-items:flex-start;gap:18px;margin-top:8px}
+.mc{flex:1;min-width:0}
+.mc.w1{flex:1.25}
+.mc.tot{flex:.9}
+.mh{display:flex;align-items:baseline;gap:10px;border-bottom:1px solid #E8D5A8;padding-bottom:12px;margin-bottom:16px;white-space:nowrap}
+.mc.tot .mh{border-bottom:2px solid #D9692A}
+.mh .num{font-size:48px;font-weight:300;color:#D9692A;line-height:1;font-variant-numeric:tabular-nums}
+.mh h3{font-size:21px;color:#111111;margin:0}
+.mc ul{padding-left:22px;margin:0;font-size:20px;line-height:1.5;color:#3F444C}
+.mc li{margin:10px 0}
+.op{padding-top:8px;font-size:32px;font-weight:300;color:#6B7280;line-height:1}
 td+td,.m,pre,.k{font-family:'Helvetica Neue',Helvetica,Inter,Arial,sans-serif;font-variant-numeric:tabular-nums}
 p.n,.n{font-size:18px;color:#6B7280;margin-top:14px}.n.sm{font-size:13.5px;margin-top:8px}.k{display:block;font-size:54px;color:#111111;border-top:1px solid #111111;padding-top:14px}
 svg{display:block;width:100%;overflow:visible}
@@ -91,7 +95,7 @@ h('Research questions',ul('<b>RQ1</b> Can physics features + Log1p + LassoCV res
 h('Daily load profile',lg(['',B,'10-min mean'],['b','rgba(196,88,27,.22)','±95% CI'],['d',G,'10-min median'],['t',S,'Mean 97.7 Wh'],['c',R,'Peak 18:50 (216.4 Wh)'],['c',G,'Min 03:20 (47.2 Wh)'])+fig('diurnal','Daily load profile')),
 h('Preprocessing',T('Step|What we did;<b>1. Audit</b>|0 missing values, 0 duplicates, steady 10-min steps;<b>2. Outliers</b>|Detected outliers, kept all rows — spikes are real cooking & laundry;<b>3. Target</b>|ln(1 + Wh) cuts skew 3.39 → 1.19, converted back to Wh;<b>4. Features</b>|27 raw → 64 features: 18 clock + 19 thermal/humidity terms;<b>5. Split first</b>|75 / 25 split before scaling')+ns('Scaling = putting features on the same scale (mean 0, std 1), fit on training data only.')),
 h('Method',T('Step|Setup;Features|27 raw → 64 engineered features;Models|4 core models (24 pipelines) + LightGBM (future test);Random split|75% train · 25% untouched test;Future split|Train Jan–23 Apr (75%) → Untouched test 23 Apr–27 May (25%);Validation|Inside 75% train: 85% train / 15% val (early stopping) · 25% test untouched · 5-fold CV')+ns('All scalers fit on training data only (zero test leakage).')),
-h('24 pipelines: 3 × 2 × 4',`<div class="mx"><div class="mc"><div class="num">3</div><h3>Feature spaces</h3><p>Raw (28 cols)<br>Engineered (64 cols)<br>PCA_9 (control)</p></div><div class="op">×</div><div class="mc"><div class="num">2</div><h3>Targets</h3><p>Raw Wh<br>ln(1 + Wh) → Wh</p></div><div class="op">×</div><div class="mc"><div class="num">4</div><h3>Models</h3><p>OLS<br>LassoCV<br>Random Forest<br>XGBoost</p></div><div class="op">=</div><div class="mc tot"><div class="num">24</div><h3>Pipelines</h3><p>P01 – P24</p></div></div>`),
+h('24 pipelines: 3 × 2 × 4',`<div class="mx"><div class="mc w1"><div class="mh"><span class="num">3</span><h3>Feature spaces</h3></div>${ul('Raw (28 cols)','Engineered (64 cols)','PCA_9 (control)')}</div><div class="op">×</div><div class="mc"><div class="mh"><span class="num">2</span><h3>Targets</h3></div>${ul('Raw Wh','ln(1 + Wh) → Wh')}</div><div class="op">×</div><div class="mc"><div class="mh"><span class="num">4</span><h3>Models</h3></div>${ul('OLS','LassoCV','Random Forest','XGBoost')}</div><div class="op">=</div><div class="mc tot"><div class="mh"><span class="num">24</span><h3>Pipelines</h3></div>${ul('P01 – P24')}</div></div>`),
 h('Error in watt-hours',T('Model (random split)|Test RMSE<small>big-spike error (Wh)</small>|Test MAE<small>typical miss (Wh)</small>;2017 study, GBM <span class="tag">benchmark</span>|66.65|35.22;OLS raw (P01) <span class="tag">baseline</span>|91.29|52.74;LassoCV + log + physics (P14) <span class="tag">linear fix</span>|90.85|42.41;Random Forest (P11) <span class="tag">bagging</span>|68.31|33.41;^XGBoost raw (P12) <span class="tag hi">best RMSE</span>|*63.85|31.26;^XGBoost log (P16) <span class="tag hi">best MAE</span>|67.16|*28.85')+ns('RMSE = Root Mean Squared Error · MAE = Mean Absolute Error.')),
 h('Training curves: P12 XGBoost',`<div class="r" style="gap:36px"><div><h3 style="margin-bottom:6px">Random split</h3>${lg(['',B,'Train (26.68 Wh)'],['',G,'Test (63.62 Wh)'])}${fig('lc_p12_sm','Random split training curve')}</div><div><h3 style="margin-bottom:6px">Future May split</h3>${lg(['',B,'Train (25.68 Wh)'],['',G,'Test (157.71 Wh)'])}${fig('lc_p12_chr_sm','Future May training curve')}</div></div>`+ns('Same P12 XGBoost model (1,800 trees, RMSE in Wh, shared axes). Left: test settles smoothly · Right: test hits 83.34 Wh at tree 28, then climbs.')),
 h('Random splits mislead',T('Model|Random split R²<small>shuffled 75/25</small>|Future split R²<small>unseen May (23 Apr–27 May)</small>;GBM, unregularized|0.560|!−6.747;XGBoost raw|0.577|+0.007;XGBoost log|0.548|+0.136;^LightGBM log|0.555|*+0.159;^LassoCV (no lights)|0.158|*+0.162')),
