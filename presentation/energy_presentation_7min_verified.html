@@ -95,8 +95,8 @@ h('Problem and dataset',`<div class="r" style="gap:40px;align-items:center"><div
 h('Prior work',T('Study|Method|Gap;Candanedo et al. 2017|OLS, SVM, RF, GBM|Shuffled split only, all 9 sensors;Cui et al. 2024|LightGBM / CatBoost + SHAP|Ranked only, no sensor pruning;Baqer & Rashidi-Khazaee 2025|Bayesian XGBoost|No future-time audit;Szeląg et al. 2026|XGBoost + SHAP|No sensor node removal')+ns('Candanedo et al. (2017, Sec. 3.6) did not study optimal indoor sensor placement.')),
 h('Research questions',ul('<b>RQ1</b> Can physics features + Log1p + LassoCV rescue linear R²?','<b>RQ2</b> Do shuffled splits leak time via smooth weather?','<b>RQ3</b> Are lighting sub-meter and airport weather needed?','<b>RQ4</b> Can SHAP cut 9 sensors down to 3?')),
 h('Daily load profile',lg(['',B,'10-min mean'],['b','rgba(196,88,27,.22)','±95% CI'],['d',G,'10-min median'],['t',S,'Mean 97.7 Wh'],['c',R,'Peak 18:50 (216.4 Wh)'],['c',G,'Min 03:20 (47.2 Wh)'])+fig('diurnal','Daily load profile')),
-h('Preprocessing',T('Step|What we did;<b>1. Audit</b>|0 missing values, 0 duplicates, steady 10-min steps;<b>2. Outliers</b>|Detected outliers, kept all rows (spikes are real cooking & laundry);<b>3. Target</b>|ln(1 + Wh) cuts skew 3.39 → 1.19, converted back to Wh;<b>4. Features</b>|27 raw → 64 features: 18 clock + 19 thermal/humidity terms;<b>5. Split first</b>|75 / 25 split before scaling')+ns('Scaling = putting features on the same scale (mean 0, std 1), fit on training data only.')),
-h('Method',T('Step|Setup;Features|27 raw → 64 engineered features;Models|4 core models (24 pipelines) + LightGBM (future test);Random split|75% train · 25% untouched test;Future split|Train Jan–23 Apr (75%) → Untouched test 23 Apr–27 May (25%);Validation|Inside 75% train: 85% train / 15% val (early stopping) · 25% test untouched · 5-fold CV')+ns('All scalers fit on training data only (zero test leakage).')),
+h('Preprocessing',T('Step|What we did;<b>1. Audit</b>|0 missing values, 0 duplicates, steady 10-min steps;<b>2. Outliers</b>|Detected outliers, kept all rows (spikes are real cooking & laundry);<b>3. Target</b>|ln(1 + Wh) cuts skew 3.39 → 1.19, converted back to Wh;<b>4. Features</b>|27 raw → 64 features: 18 clock + 19 thermal/humidity terms;<b>5. Scaling</b>|StandardScaler (mean 0, std 1) on linear & PCA only, fit on train')),
+h('Method',T('Step|Setup;Models|4 core models (24 pipelines) + LightGBM (future test);Random split|75% train · 25% untouched test (split before scaling);Future split|Train Jan–23 Apr (75%) → Untouched test 23 Apr–27 May (25%);Validation|Inside 75% train: 85% train / 15% val (early stopping) · 5-fold CV')),
 h('24 pipelines: 3 × 2 × 4',`<div class="mx"><div class="mc w1"><div class="mh"><span class="num">3</span><h3>Feature spaces</h3></div>${ul('Raw (28 cols)','Engineered (64 cols)','PCA_9 (control)')}</div><div class="op">×</div><div class="mc"><div class="mh"><span class="num">2</span><h3>Targets</h3></div>${ul('Raw Wh','ln(1 + Wh) → Wh')}</div><div class="op">×</div><div class="mc"><div class="mh"><span class="num">4</span><h3>Models</h3></div>${ul('OLS','LassoCV','Random Forest','XGBoost')}</div><div class="op">=</div><div class="mc tot"><div class="mh"><span class="num">24</span><h3>Pipelines</h3></div>${ul('P01 – P24')}</div></div>`),
 h('Error in watt-hours',T('Model (random split)|Test RMSE<small>big-spike error (Wh)</small>|Test MAE<small>typical miss (Wh)</small>;2017 study, GBM <span class="tag">benchmark</span>|66.65|35.22;OLS raw (P01) <span class="tag">baseline</span>|91.29|52.74;LassoCV + log + physics (P14)<sup class="st">*</sup> <span class="tag">linear fix</span>|90.85|42.41;Random Forest (P11) <span class="tag">bagging</span>|68.31|33.41;^XGBoost raw (P12) <span class="tag hi">best RMSE</span>|*63.85|31.26;^XGBoost log (P16) <span class="tag hi">best MAE</span>|67.16|*28.85')+ns('RMSE = Root Mean Squared Error · MAE = Mean Absolute Error.'),'RQ1*'),
 h('Training curves: P12 XGBoost',`<div class="r" style="gap:36px"><div><h3 style="margin-bottom:6px">Random split</h3>${lg(['',B,'Train (26.68 Wh)'],['',G,'Test (63.62 Wh)'])}${fig('lc_p12_sm','Random split training curve')}</div><div><h3 style="margin-bottom:6px">Future May split<sup class="st">*</sup></h3>${lg(['',B,'Train (25.68 Wh)'],['',G,'Test (157.71 Wh)'])}${fig('lc_p12_chr_sm','Future May training curve')}</div></div>`+ns('Same P12 XGBoost model (1,800 trees, RMSE in Wh, shared axes). Left: test settles smoothly · Right: test hits 83.34 Wh at tree 28, then climbs.'),'RQ2*'),
@@ -222,30 +222,28 @@ pts:[
   '<b>2. Outliers (IQR, DBSCAN, LOF):</b> Flagged high energy spikes (IQR > 175 Wh = 10.8%; DBSCAN = 2 surges ≥ 1,070 Wh). Dropped <b>0 rows</b> because they are real cooking/laundry events.',
   '<b>3. Target ln(1 + Wh):</b> Compresses extreme spikes, cutting skewness from 3.39 to 1.19.',
   '<b>4. Features (27 → 64):</b> +18 clock/calendar terms + 19 thermodynamics & lighting terms (ΔT, ΔRH, room anomalies, heat-index).',
-  '<b>5. Split first:</b> Train/test split happens BEFORE fitting scalers so test mean/std never leaks into training.'
+  '<b>5. Scaling (model-aware):</b> StandardScaler (mean 0, std 1) is applied inside a Pipeline to OLS, LassoCV, and PCA_9 only, fitted strictly on training folds so test mean/std never leaks; trees keep raw °C and %RH units.'
 ],
 qs:[
   ['Why did you keep 10.8% IQR outliers instead of removing them?','Deleting high-usage peaks would erase the exact cooking/laundry events we want to predict and artificially inflate accuracy.'],
   ['Why use sin/cos for clock time?','Because 23:50 and 00:00 are 10 minutes apart, not 24 hours apart, so sin/cos keeps midnight continuous.'],
-  ['Why fit scalers on train folds only?','Fitting StandardScaler on the full dataset leaks test-set mean and variance into training (data leakage).']
+  ['Why scale only linear & PCA models, and only on train?','Trees split on thresholds so scaling changes nothing while hiding real °C/%RH units; fitting StandardScaler on the full dataset would leak test mean and variance into training.']
 ]},
 
 {t:'Slide 7 · Method',
 defs:[
-  ['NSM','Number of Seconds from Midnight (0 to 86,400), a linear clock feature.'],
   ['OLS','Plain linear regression with no regularization penalty.'],
   ['LassoCV','Linear model + L1 penalty (auto-tuned via CV) that shrinks noise weights to 0.'],
   ['Random Forest','Bagging ensemble: many independent trees averaged together.'],
   ['XGBoost','Regularized gradient-boosted trees built one-by-one to fix prior residuals.'],
   ['LightGBM','Fast histogram-based gradient boosting that grows trees leaf-by-leaf.'],
-  ['5-fold CV','Splits data into 5 parts, tests on each part once, averages the 5 scores.']
+  ['5-fold CV','Splits training data into 5 parts, validates on each part once, averages the 5 scores.']
 ],
 pts:[
-  '<b>Features (27 raw / 28 w/ NSM → 64):</b> NSM = Number of Seconds from Midnight. We compare raw vs engineered spaces.',
-  '<b>24 pipelines:</b> Systematic grid across feature spaces × target transforms (Raw vs Log1p) × model families (OLS, LassoCV, RF, XGBoost, LightGBM).',
-  '<b>Random split (75/25) + 5-fold CV:</b> 14,803 train / 4,932 test, matching Candanedo 2017, plus 5-fold CV to verify stability.',
-  '<b>Future split:</b> Train on Jan–23 Apr (first 75% in time), test on 23 Apr–27 May (last 25%) to test real-world forecasting.',
-  '<b>Validation:</b> 5-fold CV across all folds, plus a 15% internal validation carve-out from train (63.75% train / 11.25% val / 25% test) used for early stopping in regularized XGBoost/LightGBM.'
+  '<b>Models:</b> 4 core models (OLS, LassoCV, RF, XGBoost) form the 24-pipeline tournament, plus LightGBM added for the future May stress test.',
+  '<b>Random split (75/25):</b> 14,803 train / 4,932 untouched test, split BEFORE any scaling to match Candanedo 2017 fairly.',
+  '<b>Future split:</b> Train on Jan–23 Apr (first 75% in time), test on untouched 23 Apr–27 May (last 25%) to test real-world forecasting.',
+  '<b>Validation:</b> Inside the 75% train split, 5-fold CV checks stability and an 85/15 train/val carve-out handles early stopping; the 25% test set is never touched.'
 ],
 qs:[
   ['Where is your validation set, and why no mini-batches?','We use 5-fold CV plus a 15% validation carve-out from train for early stopping (so the test set is never touched). Mini-batches are for deep learning; tabular trees and linear models train directly on the training matrix.'],
